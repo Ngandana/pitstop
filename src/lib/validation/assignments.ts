@@ -3,6 +3,8 @@ import { z } from "zod";
 export const assignmentFormSchema = z.object({
   bikeId: z.string().uuid("Choose a bike"),
   driverId: z.string().uuid("Choose a driver"),
+  /** The day the driver actually got the bike (SAST) — may be in the past. */
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the handover date"),
   weeklyRentRands: z.coerce.number().positive("Weekly rent must be more than R0"),
   depositRands: z.coerce.number().nonnegative().default(0),
   startOdometerKm: z.coerce.number().int().nonnegative().max(500_000),

@@ -8,6 +8,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { HandoverPhotoCapture, type PhotoState } from "./handover-photo-capture";
 import { HANDOVER_PHOTO_ANGLES } from "@/lib/validation/assignments";
+import { computeNextRentPeriod } from "@/lib/money/rent-period";
+import { formatCents, formatDate } from "@/lib/format";
 import { createAssignment } from "@/app/(app)/assignments/actions";
 import type { FormResult } from "@/app/(app)/fleet/actions";
 
@@ -41,11 +43,31 @@ export function AssignmentForm({
   const [result, setResult] = useState<FormResult | null>(null);
   const [photos, setPhotos] = useState<PhotoState>({});
 
+  // en-CA formats as YYYY-MM-DD
+  const [today] = useState(() =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Johannesburg" }).format(new Date()),
+  );
+  const [startDate, setStartDate] = useState(today);
+  const [weeklyRent, setWeeklyRent] = useState(String(defaultWeeklyRentRands ?? ""));
+  const [dueWeekday, setDueWeekday] = useState(3);
+
+  const isPastHandover = startDate !== "" && startDate < today;
+  const weeklyRentCents = Math.round(Number(weeklyRent) * 100);
+  const firstCharge =
+    startDate && weeklyRentCents > 0
+      ? computeNextRentPeriod({
+          startedAt: startDate,
+          rentDueWeekday: dueWeekday,
+          weeklyRentCents,
+          lastChargePeriodEnd: null,
+        })
+      : null;
+
   const allPhotosCaptured = HANDOVER_PHOTO_ANGLES.every((angle) => photos[angle]);
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!allPhotosCaptured) {
+    if (!allPhotosCaptured && !isPastHandover) {
       setResult({ ok: false, error: "All six condition photos are required." });
       return;
     }
@@ -127,6 +149,21 @@ export function AssignmentForm({
         </div>
       </div>
 
+      <div className="flex flex-col gap-2 sm:max-w-xs">
+        <Label htmlFor="startDate">Date the driver got the bike</Label>
+        <Input
+          id="startDate"
+          name="startDate"
+          type="date"
+          required
+          max={today}
+          value={startDate}
+          onChange={(e) => setStartDate(e.target.value)}
+          disabled={pending}
+        />
+        <p className="text-xs text-text-secondary">Change this if you&apos;re recording it later.</p>
+      </div>
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="flex flex-col gap-2">
           <Label htmlFor="weeklyRentRands">Weekly rent (R)</Label>
@@ -138,7 +175,8 @@ export function AssignmentForm({
             step="0.01"
             required
             disabled={pending}
-            defaultValue={defaultWeeklyRentRands ?? undefined}
+            value={weeklyRent}
+            onChange={(e) => setWeeklyRent(e.target.value)}
             placeholder="850"
           />
         </div>
@@ -172,7 +210,8 @@ export function AssignmentForm({
         <select
           id="rentDueWeekday"
           name="rentDueWeekday"
-          defaultValue={3}
+          value={dueWeekday}
+          onChange={(e) => setDueWeekday(Number(e.target.value))}
           disabled={pending}
           className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
@@ -184,6 +223,19 @@ export function AssignmentForm({
         </select>
       </div>
 
+      {firstCharge ? (
+        <div className="rounded-lg border border-border bg-surface-sunken px-4 py-3 text-sm text-foreground">
+          <p>
+            First rent: <strong>{formatCents(firstCharge.amountCents)}</strong> for{" "}
+            {formatDate(firstCharge.periodStart)} to {formatDate(firstCharge.periodEnd)}.
+          </p>
+          <p className="mt-1 text-text-secondary">
+            Then {formatCents(weeklyRentCents)} every {WEEKDAYS[dueWeekday].label}. The deposit isn&apos;t
+            added to the rent balance.
+          </p>
+        </div>
+      ) : null}
+
       <div className="flex flex-col gap-2">
         <Label htmlFor="notes">Notes (optional)</Label>
         <Textarea id="notes" name="notes" disabled={pending} rows={3} />
@@ -194,6 +246,9 @@ export function AssignmentForm({
         <p className="mb-3 text-sm text-text-secondary">
           Front, rear, both sides, the odometer, and any existing damage — this is what settles a
           dispute later.
+          {isPastHandover
+            ? " This is a past handover, so photos are optional. Attach any you have now: they can't be added after saving yet."
+            : ""}
         </p>
         <HandoverPhotoCapture photos={photos} onPhotosChange={setPhotos} />
       </div>

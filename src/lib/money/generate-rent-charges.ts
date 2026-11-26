@@ -1,5 +1,6 @@
 import "server-only";
 import { desc, eq } from "drizzle-orm";
+import { formatInTimeZone } from "date-fns-tz";
 import { db } from "@/db";
 import { rentCharges } from "@/db/schema";
 import { computeNextRentPeriod } from "./rent-period";
@@ -30,7 +31,7 @@ export async function generateRentCharges(orgId: string, asOf: string): Promise<
 
   for (const assignment of openAssignments) {
     const created: RentChargeRunResult["chargesCreated"] = [];
-    const startedAtDate = assignment.startedAt.toISOString().slice(0, 10);
+    const startedAtDate = formatInTimeZone(assignment.startedAt, "Africa/Johannesburg", "yyyy-MM-dd");
 
     for (let i = 0; i < MAX_PERIODS_PER_RUN; i++) {
       const [lastCharge] = await db
