@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { Camera, Check, Loader2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { Camera, Check, ImagePlus, Loader2 } from "lucide-react";
 import imageCompression from "browser-image-compression";
 import { cn } from "@/lib/utils";
 import { HANDOVER_PHOTO_ANGLES } from "@/lib/validation/assignments";
@@ -33,37 +33,56 @@ export function HandoverPhotoCapture({
   photos: PhotoState;
   onPhotosChange: Dispatch<SetStateAction<PhotoState>>;
 }) {
-  // A set, not a single value — capturing two photos back to back (or a
-  // gallery multi-pick) fires concurrent compressions, and a single
-  // `Angle | null` would let the last one to start clobber the others'
-  // busy indicator.
+  // A set, not a single value — several photos can be queued at once.
   const [compressing, setCompressing] = useState<Set<Angle>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+  // Phones run out of memory decoding several full-size photos at once, so
+  // compressions are chained and run strictly one at a time.
+  const queue = useRef<Promise<void>>(Promise.resolve());
+
+  function addPhoto(angle: Angle, rawFile: File) {
+    setError(null);
+    setCompressing((prev) => new Set(prev).add(angle));
+    queue.current = queue.current.then(async () => {
+      try {
+        const compressed = await imageCompression(rawFile, COMPRESSION_OPTIONS);
+        // Functional update — a stale `photos` closure must not clobber other angles.
+        onPhotosChange((prev) => ({ ...prev, [angle]: compressed }));
+      } catch {
+        setError(
+          `Couldn't load the ${ANGLE_LABELS[angle]} photo. Close other apps and try again, or attach a screenshot of the photo (it's a smaller file).`,
+        );
+      } finally {
+        setCompressing((prev) => {
+          const next = new Set(prev);
+          next.delete(angle);
+          return next;
+        });
+      }
+    });
+  }
 
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-      {HANDOVER_PHOTO_ANGLES.map((angle) => (
-        <PhotoTile
-          key={angle}
-          angle={angle}
-          file={photos[angle]}
-          busy={compressing.has(angle)}
-          onCapture={async (rawFile) => {
-            setCompressing((prev) => new Set(prev).add(angle));
-            try {
-              const compressed = await imageCompression(rawFile, COMPRESSION_OPTIONS);
-              // Functional update — concurrent captures for other angles
-              // must not be clobbered by a stale `photos` closure here.
-              onPhotosChange((prev) => ({ ...prev, [angle]: compressed }));
-            } finally {
-              setCompressing((prev) => {
-                const next = new Set(prev);
-                next.delete(angle);
-                return next;
-              });
-            }
-          }}
-        />
-      ))}
+    <div className="flex flex-col gap-3">
+      <p className="text-xs text-text-secondary">
+        Tap a box to take a photo, or use &quot;Attach&quot; under it to pick one already on your phone.
+      </p>
+      {error ? (
+        <p className="text-sm text-danger" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {HANDOVER_PHOTO_ANGLES.map((angle) => (
+          <PhotoTile
+            key={angle}
+            angle={angle}
+            file={photos[angle]}
+            busy={compressing.has(angle)}
+            onCapture={(rawFile) => addPhoto(angle, rawFile)}
+          />
+        ))}
+      </div>
     </div>
   );
 }
@@ -80,7 +99,20 @@ function PhotoTile({
   onCapture: (file: File) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const previewUrl = file ? URL.createObjectURL(file) : null;
+  const attachRef = useRef<HTMLInputElement>(null);
+  // One preview URL per file, released afterwards. Creating one on every
+  // render without revoking it keeps each copy in memory.
+  const previewUrl = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
+  useEffect(() => {
+    if (!previewUrl) return;
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
+
+  function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const rawFile = e.target.files?.[0];
+    if (rawFile) onCapture(rawFile);
+    e.target.value = "";
+  }
 
   return (
     <div>
@@ -123,13 +155,21 @@ function PhotoTile({
         accept="image/*"
         capture="environment"
         className="sr-only"
-        onChange={(e) => {
-          const rawFile = e.target.files?.[0];
-          if (rawFile) onCapture(rawFile);
-          e.target.value = "";
-        }}
+        onChange={handleChange}
       />
+      {/* No `capture` attribute here: that is what lets the phone open the gallery / files. */}
+      <input ref={attachRef} type="file" accept="image/*" className="sr-only" onChange={handleChange} />
       <p className="mt-1 text-center text-xs text-text-secondary">{ANGLE_LABELS[angle]}</p>
+      <button
+        type="button"
+        onClick={() => attachRef.current?.click()}
+        disabled={busy}
+        aria-label={`Attach ${ANGLE_LABELS[angle]} photo from your phone`}
+        className="mt-1 flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-border text-xs font-medium text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <ImagePlus className="size-4" aria-hidden="true" />
+        Attach
+      </button>
     </div>
   );
 }
