@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { updateServiceSchedule } from "@/app/(app)/fleet/servicing-actions";
 import type { FormResult } from "@/app/(app)/fleet/actions";
+import { submitKeepingValues } from "@/lib/form";
 
 export function ScheduleEditForm({
   scheduleId,
@@ -60,7 +61,7 @@ export function ScheduleEditForm({
           </DialogDescription>
         </DialogHeader>
 
-        <form action={formAction} className="flex flex-col gap-4">
+        <form onSubmit={submitKeepingValues(formAction)} className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
             <Label htmlFor={intervalId}>Interval (km)</Label>
             <Input

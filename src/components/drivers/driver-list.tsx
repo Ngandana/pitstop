@@ -8,6 +8,7 @@ import { formatCents, formatDate } from "@/lib/format";
 import { daysUntil } from "@/lib/action-items";
 import { cn } from "@/lib/utils";
 import { DriverAvatar } from "@/components/drivers/driver-avatar";
+import { formatPhone } from "@/lib/phone";
 
 function LicenceExpiry({ date }: { date: string | null }) {
   if (!date) return <span className="text-text-muted">—</span>;
@@ -70,7 +71,7 @@ export function DriverList({ drivers }: { drivers: DriverListRow[] }) {
                 <DriverAvatar photoUrl={d.photoUrl} name={d.fullName} />
                 <div>
                   <p className="text-base font-bold tracking-tight text-foreground">{d.fullName}</p>
-                  <p className="text-xs text-text-secondary">{d.phoneE164}</p>
+                  <p className="text-xs text-text-secondary">{formatPhone(d.phoneE164)}</p>
                 </div>
               </div>
               <div className="mt-3 flex items-center justify-between text-xs">
@@ -122,7 +123,7 @@ export function DriverList({ drivers }: { drivers: DriverListRow[] }) {
                     {d.fullName}
                   </Link>
                 </td>
-                <td className="px-4 py-3 whitespace-nowrap text-text-secondary">{d.phoneE164}</td>
+                <td className="px-4 py-3 whitespace-nowrap text-text-secondary">{formatPhone(d.phoneE164)}</td>
                 <td className="px-4 py-3 whitespace-nowrap text-text-secondary">
                   {d.bikeRegistration ?? "No bike"}
                 </td>

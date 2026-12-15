@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { FormResult } from "@/app/(app)/fleet/actions";
+import { submitKeepingValues } from "@/lib/form";
 
 type BikeDefaults = {
   registration?: string;
@@ -36,7 +37,7 @@ export function BikeForm({
     state && !state.ok ? state.fieldErrors?.[name] : undefined;
 
   return (
-    <form action={formAction} className="flex flex-col gap-6" noValidate>
+    <form onSubmit={submitKeepingValues(formAction)} className="flex flex-col gap-6" noValidate>
       {state && !state.ok && !Object.keys(state.fieldErrors ?? {}).length ? (
         <p className="rounded-lg border border-danger/30 bg-danger-surface px-4 py-3 text-sm text-danger">
           {state.error}

@@ -50,6 +50,13 @@
       "when": 1795280719312,
       "tag": "0006_enable_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797353413743,
+      "tag": "0007_flexible_money_and_planning",
+      "breakpoints": true
     }
   ]
 }

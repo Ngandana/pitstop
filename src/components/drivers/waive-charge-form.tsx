@@ -18,6 +18,7 @@ import {
 import { waiveRentCharge } from "@/app/(app)/drivers/money-actions";
 import type { FormResult } from "@/app/(app)/fleet/actions";
 import { formatCents } from "@/lib/format";
+import { submitKeepingValues } from "@/lib/form";
 
 export function WaiveChargeForm({
   chargeId,
@@ -60,7 +61,7 @@ export function WaiveChargeForm({
           </DialogDescription>
         </DialogHeader>
 
-        <form action={formAction} className="flex flex-col gap-4">
+        <form onSubmit={submitKeepingValues(formAction)} className="flex flex-col gap-4">
           <input type="hidden" name="chargeId" value={chargeId} />
 
           <div className="flex flex-col gap-2">

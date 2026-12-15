@@ -46,6 +46,9 @@ export const paymentMethodEnum = pgEnum("payment_method", [
   "other",
 ]);
 
+/** What a payment is for. Deposits are money held, so they never count against the rent balance. */
+export const paymentKindEnum = pgEnum("payment_kind", ["rent", "deposit"]);
+
 export const reminderChannelEnum = pgEnum("reminder_channel", [
   "email",
   "in_app",
@@ -60,4 +63,6 @@ export const reminderTemplateEnum = pgEnum("reminder_template", [
   "licence_expiring",
   "bike_not_moved",
   "cartrack_sync_failed",
+  "planned_service",
+  "weekly_report",
 ]);

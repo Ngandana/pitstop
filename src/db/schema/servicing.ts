@@ -48,6 +48,8 @@ export const serviceSchedules = pgTable("service_schedules", {
   maxIntervalDays: integer("max_interval_days").notNull(),
   lastServiceKm: integer("last_service_km").notNull(),
   lastServiceAt: date("last_service_at").notNull(),
+  /** True when the owner entered a best guess for the last service rather than a known date. */
+  lastServiceEstimated: boolean("last_service_estimated").notNull().default(false),
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -73,5 +75,28 @@ export const services = pgTable("services", {
   costCents: bigint("cost_cents", { mode: "number" }),
   workshopName: text("workshop_name"),
   notes: text("notes"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * A service the owner intends to do on a specific future day ("oil change
+ * on the 30th"). Not a fact yet — logging the real service (services table)
+ * marks it done. Drives the reminder and the Today screen.
+ */
+export const plannedServices = pgTable("planned_services", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  orgId: uuid("org_id")
+    .notNull()
+    .references(() => organisations.id),
+  bikeId: uuid("bike_id")
+    .notNull()
+    .references(() => bikes.id),
+  serviceTypeId: uuid("service_type_id")
+    .notNull()
+    .references(() => serviceTypes.id),
+  plannedFor: date("planned_for").notNull(),
+  note: text("note"),
+  doneAt: timestamp("done_at", { withTimezone: true }),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { updateBikeStatus, type FormResult } from "@/app/(app)/fleet/actions";
 import type { bikeStatusEnum } from "@/db/schema";
+import { submitKeepingValues } from "@/lib/form";
 
 type BikeStatus = (typeof bikeStatusEnum.enumValues)[number];
 
@@ -31,7 +32,7 @@ export function StatusChangeForm({ bikeId, currentStatus }: { bikeId: string; cu
   const reasonRequired = REASON_REQUIRED.includes(status);
 
   return (
-    <form action={formAction} className="flex flex-col gap-3">
+    <form onSubmit={submitKeepingValues(formAction)} className="flex flex-col gap-3">
       <div className="flex flex-col gap-2">
         <Label htmlFor={selectId}>Status</Label>
         <select

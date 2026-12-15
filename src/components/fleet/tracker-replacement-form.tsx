@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { recordTrackerReplacement, type FormResult } from "@/app/(app)/fleet/actions";
+import { submitKeepingValues } from "@/lib/form";
 
 /**
  * Re-baselining after a tracker swap. Deliberately asks for the bike's own
@@ -36,7 +37,7 @@ export function TrackerReplacementForm({
   }, [state]);
 
   return (
-    <form action={formAction} className="flex flex-col gap-3">
+    <form onSubmit={submitKeepingValues(formAction)} className="flex flex-col gap-3">
       <p className="text-sm text-text-secondary">
         Fitted a new tracker? It starts counting from zero, so tell RideStack what the bike&apos;s own
         odometer reads and it will keep the real total from here on.

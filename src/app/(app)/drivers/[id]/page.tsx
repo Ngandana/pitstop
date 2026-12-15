@@ -11,6 +11,7 @@ import { DriverMoneySection } from "@/components/drivers/driver-money-section";
 import { DriverAvatar } from "@/components/drivers/driver-avatar";
 import { formatCents, formatDate, formatKm } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { formatPhone } from "@/lib/phone";
 
 export const dynamic = "force-dynamic";
 
@@ -61,7 +62,7 @@ export default async function DriverDetailPage({ params }: PageProps<"/drivers/[
       <div className="flex flex-wrap gap-4 text-sm text-text-secondary">
         <span className="inline-flex items-center gap-1.5">
           <Phone className="size-4" aria-hidden="true" />
-          {driver.phoneE164}
+          {formatPhone(driver.phoneE164)}
         </span>
         {driver.licenceNumber ? (
           <span className="inline-flex items-center gap-1.5">

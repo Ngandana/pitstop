@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { endAssignment } from "@/app/(app)/assignments/actions";
 import type { FormResult } from "@/app/(app)/fleet/actions";
+import { submitKeepingValues } from "@/lib/form";
 
 export function EndAssignmentForm({
   assignmentId,
@@ -57,7 +58,7 @@ export function EndAssignmentForm({
           </DialogDescription>
         </DialogHeader>
 
-        <form action={formAction} className="flex flex-col gap-4">
+        <form onSubmit={submitKeepingValues(formAction)} className="flex flex-col gap-4">
           <input type="hidden" name="assignmentId" value={assignmentId} />
 
           <div className="flex flex-col gap-2">
