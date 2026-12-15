@@ -5,9 +5,10 @@ import { redirect } from "next/navigation";
 import { and, eq, gt, isNull, or } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
 import { generateRentCharges } from "@/lib/money/generate-rent-charges";
-import { daysBetween } from "@/lib/money/rent-period";
+import { computeNextRentPeriod, daysBetween } from "@/lib/money/rent-period";
+import { returnDateWaivers } from "@/lib/money/adjustments";
 import { db } from "@/db";
-import { assignments, bikes, drivers, handoverPhotos, odometerReadings } from "@/db/schema";
+import { assignments, bikes, drivers, handoverPhotos, odometerReadings, payments, rentCharges } from "@/db/schema";
 import {
   HANDOVER_PHOTO_ANGLES,
   assignmentFormSchema,
@@ -92,6 +93,18 @@ export async function createAssignment(formData: FormData): Promise<FormResult> 
     };
   }
 
+  // First period: the calculated part-week, unless the owner agreed something else.
+  const weeklyRentCents = Math.round(data.weeklyRentRands * 100);
+  const firstPeriod = computeNextRentPeriod({
+    startedAt: data.startDate,
+    rentDueWeekday: data.rentDueWeekday,
+    weeklyRentCents,
+    lastChargePeriodEnd: null,
+  });
+  const firstRentCents =
+    data.firstRentRands === undefined ? firstPeriod.amountCents : Math.round(data.firstRentRands * 100);
+  const depositReceivedCents = Math.round((data.depositReceivedRands ?? 0) * 100);
+
   const assignmentId = crypto.randomUUID();
 
   let uploadedKeys: { angle: string; key: string }[];
@@ -139,6 +152,29 @@ export async function createAssignment(formData: FormData): Promise<FormResult> 
         );
       }
 
+      // Written here (not left to the daily job) so the agreed amount is what's charged.
+      await tx.insert(rentCharges).values({
+        orgId: org.id,
+        assignmentId,
+        driverId: data.driverId,
+        periodStart: firstPeriod.periodStart,
+        periodEnd: firstPeriod.periodEnd,
+        amountCents: firstRentCents,
+      });
+
+      if (depositReceivedCents > 0) {
+        await tx.insert(payments).values({
+          orgId: org.id,
+          driverId: data.driverId,
+          assignmentId,
+          amountCents: depositReceivedCents,
+          method: data.depositMethod,
+          kind: "deposit",
+          reference: "Deposit at handover",
+          paidAt: startedAt,
+        });
+      }
+
       await tx.insert(odometerReadings).values({
         orgId: org.id,
         bikeId: data.bikeId,
@@ -183,7 +219,7 @@ export async function endAssignment(
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the form." };
   }
-  const { assignmentId, endOdometerKm, endReason } = parsed.data;
+  const { assignmentId, endOdometerKm, endReason, endDate } = parsed.data;
 
   const org = await getCurrentOrg();
   const assignment = await db.query.assignments.findFirst({
@@ -202,7 +238,12 @@ export async function endAssignment(
     };
   }
 
-  const endedAt = new Date();
+  const today = formatInTimeZone(new Date(), "Africa/Johannesburg", "yyyy-MM-dd");
+  const returnDate = endDate ?? today;
+  const startDay = formatInTimeZone(assignment.startedAt, "Africa/Johannesburg", "yyyy-MM-dd");
+  if (returnDate > today) return { ok: false, error: "The return date can't be in the future." };
+  if (returnDate < startDay) return { ok: false, error: "The return date can't be before the handover date." };
+  const endedAt = returnDate === today ? new Date() : new Date(`${returnDate}T10:00:00Z`);
 
   try {
     await db.transaction(async (tx) => {
@@ -210,6 +251,18 @@ export async function endAssignment(
         .update(assignments)
         .set({ endedAt, endOdometerKm, endReason, updatedAt: endedAt })
         .where(and(eq(assignments.id, assignmentId), eq(assignments.orgId, org.id)));
+
+      // Rent runs to the return date: waive what's beyond it (visible, with a reason).
+      const chargeRows = await tx
+        .select()
+        .from(rentCharges)
+        .where(and(eq(rentCharges.assignmentId, assignmentId), eq(rentCharges.orgId, org.id)));
+      for (const w of returnDateWaivers(chargeRows, assignment.weeklyRentCents, returnDate)) {
+        await tx
+          .update(rentCharges)
+          .set({ waivedCents: w.newWaivedCents, waiveReason: `Returned ${returnDate}: rent charged to that day` })
+          .where(and(eq(rentCharges.id, w.id), eq(rentCharges.orgId, org.id)));
+      }
 
       await tx.insert(odometerReadings).values({
         orgId: assignment.orgId,
@@ -219,12 +272,19 @@ export async function endAssignment(
         recordedAt: endedAt,
       });
 
-      await changeBikeStatus(tx, {
-        bikeId: assignment.bikeId,
-        toStatus: "unassigned",
-        reason: `Assignment ended: ${endReason}`,
-        changedAt: endedAt,
+      // A back-dated return must not mark the bike free if it has since been handed to someone else.
+      const stillOut = await tx.query.assignments.findFirst({
+        where: and(eq(assignments.bikeId, assignment.bikeId), isNull(assignments.endedAt)),
+        columns: { id: true },
       });
+      if (!stillOut) {
+        await changeBikeStatus(tx, {
+          bikeId: assignment.bikeId,
+          toStatus: "unassigned",
+          reason: `Assignment ended: ${endReason}`,
+          changedAt: endedAt,
+        });
+      }
     });
   } catch {
     return { ok: false, error: "Couldn't end the assignment. Try again." };

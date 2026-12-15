@@ -15,6 +15,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { formatCents } from "@/lib/format";
 import { recordPayment } from "@/app/(app)/drivers/money-actions";
 import type { FormResult } from "@/app/(app)/fleet/actions";
 
@@ -34,9 +35,12 @@ function todaySAST(): string {
 
 export function PaymentForm({
   driverId,
+  balanceCents,
   assignments,
 }: {
   driverId: string;
+  /** Current rent balance, so the form can say how this payment compares. */
+  balanceCents: number;
   assignments: { id: string; bikeRegistration: string; isOpen: boolean }[];
 }) {
   const [open, setOpen] = useState(false);
@@ -44,10 +48,17 @@ export function PaymentForm({
   const [result, setResult] = useState<FormResult | null>(null);
   const [proof, setProof] = useState<File | null>(null);
   const [compressing, setCompressing] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [kind, setKind] = useState<"rent" | "deposit">("rent");
+  const [shortfall, setShortfall] = useState<"owing" | "writeoff">("owing");
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const amountCents = Math.round(Number(amount) * 100) || 0;
+  const diffCents = kind === "rent" && amountCents > 0 ? balanceCents - amountCents : 0;
 
   const amountId = useId();
   const methodId = useId();
+  const kindId = useId();
   const referenceId = useId();
   const paidAtId = useId();
   const assignmentId = useId();
@@ -76,6 +87,9 @@ export function PaymentForm({
       const outcome = await recordPayment(formData);
       setResult(outcome);
       if (outcome.ok) {
+        setAmount("");
+        setKind("rent");
+        setShortfall("owing");
         setOpen(false);
         setProof(null);
       }
@@ -97,7 +111,7 @@ export function PaymentForm({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Record a payment</DialogTitle>
-          <DialogDescription>A fact that happened — corrections are voids with a reason, not edits.</DialogDescription>
+          <DialogDescription>Enter what was actually paid and when. Any amount is fine; nothing here is blocked.</DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -131,6 +145,8 @@ export function PaymentForm({
                 inputMode="decimal"
                 step="0.01"
                 required
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
                 disabled={pending}
               />
             </div>
@@ -152,6 +168,64 @@ export function PaymentForm({
             </div>
           </div>
 
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={kindId}>This payment is for</Label>
+            <select
+              id={kindId}
+              name="kind"
+              value={kind}
+              onChange={(e) => setKind(e.target.value as "rent" | "deposit")}
+              disabled={pending}
+              className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="rent">Rent</option>
+              <option value="deposit">Deposit (kept separate from rent)</option>
+            </select>
+          </div>
+
+          {kind === "rent" && amountCents > 0 ? (
+            <div className="rounded-lg border border-border bg-surface-sunken px-3 py-2.5 text-sm">
+              {balanceCents <= 0 ? (
+                <p className="text-text-secondary">
+                  Nothing is owed right now, so this will sit as credit towards the next rent.
+                </p>
+              ) : diffCents > 0 ? (
+                <fieldset className="flex flex-col gap-2" disabled={pending}>
+                  <legend className="mb-1 text-foreground">
+                    Owed {formatCents(balanceCents)}, paying {formatCents(amountCents)}. What about the
+                    remaining {formatCents(diffCents)}?
+                  </legend>
+                  <label className="flex cursor-pointer items-center gap-2 text-text-secondary">
+                    <input
+                      type="radio"
+                      name="shortfall"
+                      value="owing"
+                      checked={shortfall === "owing"}
+                      onChange={() => setShortfall("owing")}
+                    />
+                    He still owes it
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2 text-text-secondary">
+                    <input
+                      type="radio"
+                      name="shortfall"
+                      value="writeoff"
+                      checked={shortfall === "writeoff"}
+                      onChange={() => setShortfall("writeoff")}
+                    />
+                    We agreed it, write the {formatCents(diffCents)} off
+                  </label>
+                </fieldset>
+              ) : diffCents < 0 ? (
+                <p className="text-text-secondary">
+                  That&apos;s {formatCents(-diffCents)} more than owed. The extra stays as credit.
+                </p>
+              ) : (
+                <p className="text-text-secondary">That clears the balance exactly.</p>
+              )}
+            </div>
+          ) : null}
+
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-2">
               <Label htmlFor={referenceId}>
@@ -161,7 +235,7 @@ export function PaymentForm({
             </div>
             <div className="flex flex-col gap-2">
               <Label htmlFor={paidAtId}>Date</Label>
-              <Input id={paidAtId} name="paidAt" type="date" defaultValue={todaySAST()} required disabled={pending} />
+              <Input id={paidAtId} name="paidAt" type="date" defaultValue={todaySAST()} max={todaySAST()} required disabled={pending} />
             </div>
           </div>
 

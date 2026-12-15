@@ -7,8 +7,11 @@ export type DriverMoneySummary = {
   balanceCents: number;
   daysInArrears: number;
   charges: (ChargeLike & { id: string; assignmentId: string; waiveReason: string | null })[];
+  /** Deposit payments (not part of the rent balance), non-voided. */
+  depositReceivedCents: number;
   payments: {
     id: string;
+    kind: "rent" | "deposit";
     amountCents: number;
     method: string;
     reference: string | null;
@@ -39,6 +42,7 @@ export async function getDriverMoneySummary(driverId: string): Promise<DriverMon
         id: payments.id,
         amountCents: payments.amountCents,
         method: payments.method,
+        kind: payments.kind,
         reference: payments.reference,
         paidAt: payments.paidAt,
         voidedAt: payments.voidedAt,
@@ -51,12 +55,16 @@ export async function getDriverMoneySummary(driverId: string): Promise<DriverMon
   ]);
 
   const nonVoided = paymentRows.filter((p) => p.voidedAt === null);
-  const balanceCents = calculateBalance(chargeRows, nonVoided);
-  const totalPaidCents = nonVoided.reduce((sum, p) => sum + p.amountCents, 0);
+  const rentPayments = nonVoided.filter((p) => p.kind === "rent");
+  const depositReceivedCents = nonVoided
+    .filter((p) => p.kind === "deposit")
+    .reduce((sum, p) => sum + p.amountCents, 0);
+  const balanceCents = calculateBalance(chargeRows, rentPayments);
+  const totalPaidCents = rentPayments.reduce((sum, p) => sum + p.amountCents, 0);
   const asOf = new Date().toISOString().slice(0, 10);
   const { daysInArrears } = calculateArrears({ charges: chargeRows, totalPaidCents, asOf });
 
-  return { balanceCents, daysInArrears, charges: chargeRows, payments: paymentRows };
+  return { balanceCents, daysInArrears, depositReceivedCents, charges: chargeRows, payments: paymentRows };
 }
 
 export type DriverBalanceInfo = { balanceCents: number; daysInArrears: number };
@@ -100,7 +108,7 @@ export async function getLedgerForMonth(orgId: string, monthStart: string, month
       .innerJoin(assignments, eq(assignments.id, rentCharges.assignmentId))
       .where(eq(rentCharges.orgId, orgId)),
     db
-      .select({ bikeId: assignments.bikeId, amountCents: payments.amountCents, paidAt: payments.paidAt, voidedAt: payments.voidedAt })
+      .select({ bikeId: assignments.bikeId, amountCents: payments.amountCents, paidAt: payments.paidAt, voidedAt: payments.voidedAt, kind: payments.kind })
       .from(payments)
       .innerJoin(assignments, eq(assignments.id, payments.assignmentId))
       .where(eq(payments.orgId, orgId)),
@@ -130,7 +138,7 @@ export async function getLedgerForMonth(orgId: string, monthStart: string, month
   }
 
   for (const p of paymentRows) {
-    if (p.voidedAt !== null) continue;
+    if (p.voidedAt !== null || p.kind !== "rent") continue; // deposits are held money, not rent collected
     const paidAtDate = p.paidAt.toISOString().slice(0, 10);
     if (paidAtDate < monthStart || paidAtDate > monthEnd) continue;
     const row = byBike.get(p.bikeId);

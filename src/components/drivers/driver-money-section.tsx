@@ -23,6 +23,7 @@ type Charge = {
 
 type Payment = {
   id: string;
+  kind: "rent" | "deposit";
   amountCents: number;
   method: string;
   reference: string | null;
@@ -72,6 +73,7 @@ export function DriverMoneySection({
                     ) : null}
                   </div>
                   <WaiveChargeForm
+                    key={`${c.id}-${c.waivedCents}`}
                     chargeId={c.id}
                     driverId={driverId}
                     amountCents={c.amountCents}
@@ -94,7 +96,8 @@ export function DriverMoneySection({
               <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                 <div>
                   <p className={`text-sm ${p.voidedAt ? "text-text-muted line-through" : "text-foreground"}`}>
-                    {formatDate(p.paidAt)} &middot; {METHOD_LABELS[p.method] ?? p.method}
+                    {formatDate(p.paidAt)} &middot; {p.kind === "deposit" ? "Deposit \u00b7 " : ""}
+                    {METHOD_LABELS[p.method] ?? p.method}
                     {p.reference ? ` · ${p.reference}` : ""}
                   </p>
                   {p.voidedAt ? (

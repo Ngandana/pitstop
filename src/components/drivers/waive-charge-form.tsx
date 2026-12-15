@@ -36,6 +36,11 @@ export function WaiveChargeForm({
   const [state, formAction, pending] = useActionState<FormResult | null, FormData>(action, null);
   const amountId = useId();
   const reasonId = useId();
+  const netCents = amountCents - currentlyWaivedCents;
+  const [agreed, setAgreed] = useState((netCents / 100).toFixed(2));
+  const agreedCents = Math.round(Number(agreed) * 100);
+  const waivedCents = amountCents - agreedCents;
+  const invalid = !Number.isFinite(agreedCents) || agreed === "" || agreedCents < 0 || waivedCents < 0;
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -49,15 +54,16 @@ export function WaiveChargeForm({
           type="button"
           className="cursor-pointer text-xs font-medium text-text-muted underline-offset-2 transition-colors duration-150 hover:text-foreground hover:underline"
         >
-          Waive
+          Adjust
         </button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Waive this charge</DialogTitle>
+          <DialogTitle>Adjust this charge</DialogTitle>
           <DialogDescription>
-            Charge amount is {formatCents(amountCents)}. Use this when the bike was off road through
-            no fault of the driver — I decide, nothing auto-waives.
+            The app worked out {formatCents(amountCents)} for this period. Enter what you and the driver
+            actually agreed. The difference is recorded as a waiver with your reason, and the original
+            figure is kept.
           </DialogDescription>
         </DialogHeader>
 
@@ -65,22 +71,32 @@ export function WaiveChargeForm({
           <input type="hidden" name="chargeId" value={chargeId} />
 
           <div className="flex flex-col gap-2">
-            <Label htmlFor={amountId}>Amount to waive (R)</Label>
+            <Label htmlFor={amountId}>Amount agreed for this period (R)</Label>
             <Input
               id={amountId}
-              name="waivedRands"
               type="number"
               inputMode="decimal"
               step="0.01"
-              defaultValue={currentlyWaivedCents / 100}
+              min="0"
+              max={amountCents / 100}
+              value={agreed}
+              onChange={(e) => setAgreed(e.target.value)}
               required
               disabled={pending}
             />
+            <input type="hidden" name="waivedRands" value={invalid ? "" : (waivedCents / 100).toFixed(2)} />
+            <p className="text-xs text-text-secondary">
+              {invalid
+                ? `Enter an amount from R 0,00 up to ${formatCents(amountCents)}.`
+                : waivedCents === 0
+                  ? "No change from the calculated amount."
+                  : `${formatCents(waivedCents)} will be waived.`}
+            </p>
           </div>
 
           <div className="flex flex-col gap-2">
             <Label htmlFor={reasonId}>Reason</Label>
-            <Textarea id={reasonId} name="waiveReason" required disabled={pending} rows={2} />
+            <Textarea id={reasonId} name="waiveReason" required disabled={pending} rows={2} defaultValue={currentlyWaivedCents === 0 ? "Agreed with driver" : undefined} />
           </div>
 
           {state && !state.ok ? <p className="text-sm text-danger">{state.error}</p> : null}
@@ -93,7 +109,7 @@ export function WaiveChargeForm({
                   Saving…
                 </>
               ) : (
-                "Waive"
+                "Save"
               )}
             </Button>
           </DialogFooter>

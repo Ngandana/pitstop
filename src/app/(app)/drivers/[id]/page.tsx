@@ -7,6 +7,8 @@ import { getDriverMoneySummary } from "@/lib/queries/money";
 import { getDriverPhotoUrl, getPaymentProofUrl } from "@/lib/storage";
 import { EndAssignmentForm } from "@/components/assignments/end-assignment-form";
 import { PaymentForm } from "@/components/drivers/payment-form";
+import { PastPaymentsForm } from "@/components/drivers/past-payments-form";
+import { SettleBalanceForm } from "@/components/drivers/settle-balance-form";
 import { DriverMoneySection } from "@/components/drivers/driver-money-section";
 import { DriverAvatar } from "@/components/drivers/driver-avatar";
 import { formatCents, formatDate, formatKm } from "@/lib/format";
@@ -33,6 +35,13 @@ export default async function DriverDetailPage({ params }: PageProps<"/drivers/[
   );
 
   const owing = money.balanceCents > 0;
+  const paymentAssignments = assignments.map((a) => ({
+    id: a.id,
+    bikeRegistration: a.bikeRegistration,
+    isOpen: a.endedAt === null,
+  }));
+  // Deposit agreed on the current (or most recent) assignment.
+  const depositAgreedCents = (openAssignment ?? assignments[0])?.depositCents ?? 0;
 
   return (
     <div className="flex flex-col gap-6">
@@ -85,15 +94,21 @@ export default async function DriverDetailPage({ params }: PageProps<"/drivers/[
             </p>
           ) : null}
         </div>
-        <PaymentForm
-          driverId={driver.id}
-          assignments={assignments.map((a) => ({
-            id: a.id,
-            bikeRegistration: a.bikeRegistration,
-            isOpen: a.endedAt === null,
-          }))}
-        />
+        <div className="flex flex-wrap gap-2">
+          <PaymentForm
+            driverId={driver.id}
+            balanceCents={money.balanceCents}
+            assignments={paymentAssignments}
+          />
+          <PastPaymentsForm driverId={driver.id} assignments={paymentAssignments} />
+          <SettleBalanceForm driverId={driver.id} balanceCents={money.balanceCents} />
+        </div>
       </div>
+
+      <DepositSummary
+        agreedCents={depositAgreedCents}
+        receivedCents={money.depositReceivedCents}
+      />
 
       <section className="rounded-xl border border-border bg-surface-raised p-5">
         <h2 className="mb-3 text-sm font-semibold text-foreground">Current bike</h2>
@@ -158,5 +173,17 @@ export default async function DriverDetailPage({ params }: PageProps<"/drivers/[
         )}
       </section>
     </div>
+  );
+}
+
+function DepositSummary({ agreedCents, receivedCents }: { agreedCents: number; receivedCents: number }) {
+  if (agreedCents === 0 && receivedCents === 0) return null;
+  const outstanding = agreedCents - receivedCents;
+  return (
+    <p className="text-sm text-text-secondary">
+      Deposit: {formatCents(receivedCents)} received of {formatCents(agreedCents)} agreed
+      {outstanding > 0 ? ` (${formatCents(outstanding)} still to come)` : outstanding < 0 ? " (more than agreed)" : ""}.
+      Deposits are kept separate and never count as rent paid.
+    </p>
   );
 }

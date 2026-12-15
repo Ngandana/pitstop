@@ -22,6 +22,29 @@ export const recordPaymentSchema = z.object({
     .optional()
     .or(z.literal("").transform(() => null)),
   paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD"),
+  /** Rent counts against the balance; a deposit is tracked on its own. */
+  kind: z.enum(["rent", "deposit"]).default("rent"),
+  /** When less than the balance is paid: leave the rest owing, or write it off as agreed. */
+  shortfall: z.enum(["owing", "writeoff"]).default("owing"),
+});
+
+export const pastPaymentsSchema = z.object({
+  driverId: z.string().uuid(),
+  assignmentId: z.string().uuid(),
+  rows: z
+    .array(
+      z.object({
+        paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Every payment needs a date"),
+        amountRands: z.coerce.number().positive("Every payment needs an amount"),
+        method: z.enum(PAYMENT_METHODS),
+      }),
+    )
+    .min(1, "Add at least one payment")
+    .max(60, "Add up to 60 payments at a time"),
+});
+
+export const settleBalanceSchema = z.object({
+  reason: z.string().trim().min(1, "A reason is required").max(500),
 });
 
 export const waiveRentChargeSchema = z.object({

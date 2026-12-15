@@ -31,6 +31,10 @@ export function EndAssignmentForm({
     endAssignment,
     null,
   );
+  const dateId = useId();
+  const [today] = useState(() =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Johannesburg" }).format(new Date()),
+  );
   const odometerId = useId();
   const reasonId = useId();
 
@@ -60,6 +64,15 @@ export function EndAssignmentForm({
 
         <form onSubmit={submitKeepingValues(formAction)} className="flex flex-col gap-4">
           <input type="hidden" name="assignmentId" value={assignmentId} />
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={dateId}>Date the bike came back</Label>
+            <Input id={dateId} name="endDate" type="date" defaultValue={today} max={today} required disabled={pending} />
+            <p className="text-xs text-text-secondary">
+              Rent is charged up to and including this day. Anything after it is waived for you, with the
+              reason shown. You can still change it afterwards.
+            </p>
+          </div>
 
           <div className="flex flex-col gap-2">
             <Label htmlFor={odometerId}>End odometer (km)</Label>

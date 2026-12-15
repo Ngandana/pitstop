@@ -63,6 +63,9 @@ export function AssignmentForm({
         })
       : null;
 
+  // null = follow the calculated amount; a string = the owner typed their own.
+  const [firstRentInput, setFirstRentInput] = useState<string | null>(null);
+
   const allPhotosCaptured = HANDOVER_PHOTO_ANGLES.every((angle) => photos[angle]);
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -181,7 +184,7 @@ export function AssignmentForm({
           />
         </div>
         <div className="flex flex-col gap-2">
-          <Label htmlFor="depositRands">Deposit (R)</Label>
+          <Label htmlFor="depositRands">Deposit agreed (R)</Label>
           <Input
             id="depositRands"
             name="depositRands"
@@ -224,17 +227,78 @@ export function AssignmentForm({
       </div>
 
       {firstCharge ? (
-        <div className="rounded-lg border border-border bg-surface-sunken px-4 py-3 text-sm text-foreground">
-          <p>
-            First rent: <strong>{formatCents(firstCharge.amountCents)}</strong> for{" "}
-            {formatDate(firstCharge.periodStart)} to {formatDate(firstCharge.periodEnd)}.
-          </p>
-          <p className="mt-1 text-text-secondary">
-            Then {formatCents(weeklyRentCents)} every {WEEKDAYS[dueWeekday].label}. The deposit isn&apos;t
-            added to the rent balance.
+        <div className="flex flex-col gap-2 rounded-lg border border-border bg-surface-sunken px-4 py-3">
+          <Label htmlFor="firstRentRands">
+            Rent for the first period, {formatDate(firstCharge.periodStart)} to{" "}
+            {formatDate(firstCharge.periodEnd)} (R)
+          </Label>
+          <Input
+            id="firstRentRands"
+            name="firstRentRands"
+            type="number"
+            inputMode="decimal"
+            step="0.01"
+            min="0"
+            value={firstRentInput ?? (firstCharge.amountCents / 100).toFixed(2)}
+            onChange={(e) => setFirstRentInput(e.target.value)}
+            disabled={pending}
+            className="sm:max-w-xs"
+          />
+          <p className="text-xs text-text-secondary">
+            Calculated: {formatCents(firstCharge.amountCents)} (weekly rent &divide; 7 for each day until{" "}
+            {WEEKDAYS[dueWeekday].label}). Type whatever you agreed with the driver; that&apos;s what gets
+            charged. After that: {formatCents(weeklyRentCents)} every {WEEKDAYS[dueWeekday].label}.
+            {firstRentInput !== null ? (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  onClick={() => setFirstRentInput(null)}
+                  className="cursor-pointer font-medium text-foreground underline underline-offset-2"
+                >
+                  Use the calculated amount
+                </button>
+              </>
+            ) : null}
           </p>
         </div>
       ) : null}
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="depositReceivedRands">Deposit received now (R)</Label>
+          <Input
+            id="depositReceivedRands"
+            name="depositReceivedRands"
+            type="number"
+            inputMode="decimal"
+            step="0.01"
+            min="0"
+            placeholder="0"
+            disabled={pending}
+          />
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="depositMethod">Paid by</Label>
+          <select
+            id="depositMethod"
+            name="depositMethod"
+            defaultValue="cash"
+            disabled={pending}
+            className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="cash">Cash</option>
+            <option value="eft">EFT</option>
+            <option value="payshap">PayShap</option>
+            <option value="capitec_pay">Capitec Pay</option>
+            <option value="instant_eft">Instant EFT</option>
+            <option value="other">Other</option>
+          </select>
+        </div>
+        <p className="self-end text-xs text-text-secondary">
+          The deposit is tracked on its own. It never counts as rent paid.
+        </p>
+      </div>
 
       <div className="flex flex-col gap-2">
         <Label htmlFor="notes">Notes (optional)</Label>
