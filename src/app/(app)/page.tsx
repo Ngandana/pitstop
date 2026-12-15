@@ -40,7 +40,9 @@ export default async function TodayPage() {
                     ? `service-${item.scheduleId}`
                     : item.kind === "arrears"
                       ? `arrears-${item.driverId}`
-                      : `stalled-${item.bikeId}`;
+                      : item.kind === "planned_service"
+                        ? `planned-${item.plannedId}`
+                        : `stalled-${item.bikeId}`;
               return <ActionItemCard key={key} item={item} />;
             })}
           </ul>

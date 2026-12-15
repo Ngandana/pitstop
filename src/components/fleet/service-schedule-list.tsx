@@ -43,6 +43,10 @@ export function ServiceScheduleList({ schedules }: { schedules: ServiceScheduleS
                   label={s.label}
                   intervalKm={s.intervalKm}
                   maxIntervalDays={s.maxIntervalDays}
+                  lastServiceAt={s.lastServiceAt}
+                  lastServiceKm={s.lastServiceKm}
+                  lastServiceEstimated={s.lastServiceEstimated}
+                  currentKm={s.currentKm}
                 />
               </div>
             </div>
@@ -60,7 +64,7 @@ export function ServiceScheduleList({ schedules }: { schedules: ServiceScheduleS
 
             <p className="mt-1.5 text-xs text-text-secondary">
               {kmLabel} · every {s.intervalKm.toLocaleString()} km or {s.maxIntervalDays} days · last at{" "}
-              {formatKm(s.lastServiceKm)} ({formatDate(s.lastServiceAt)})
+              {formatKm(s.lastServiceKm)} ({formatDate(s.lastServiceAt)}{s.lastServiceEstimated ? ", estimate" : ""})
             </p>
           </li>
         );

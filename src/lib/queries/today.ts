@@ -1,6 +1,6 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { assignments, bikes, drivers, odometerReadings } from "@/db/schema";
+import { assignments, bikes, drivers, odometerReadings, plannedServices, serviceTypes } from "@/db/schema";
 import type { bikeStatusEnum } from "@/db/schema";
 import { daysUntil, hasBikeStalled } from "@/lib/action-items";
 import { getDueServicesForOrg, getMostUrgentServiceStatusPerBike } from "@/lib/queries/servicing";
@@ -54,6 +54,17 @@ export type ActionItem =
       driverId: string | null;
       driverName: string | null;
       phoneE164: string | null;
+    }
+  | {
+      kind: "planned_service";
+      plannedId: string;
+      bikeId: string;
+      registration: string;
+      serviceLabel: string;
+      plannedFor: string;
+      /** 0 = today, negative = the planned day has passed without it being logged. */
+      daysUntil: number;
+      note: string | null;
     }
   | {
       kind: "arrears";
@@ -225,6 +236,38 @@ export async function getTodayData(): Promise<TodayData> {
     });
   }
 
+  // Services the owner planned for a set day: show from 3 days out, and keep
+  // showing (as missed) until the service is logged or the plan is cancelled.
+  const openPlans = await db
+    .select({
+      id: plannedServices.id,
+      bikeId: plannedServices.bikeId,
+      registration: bikes.registration,
+      label: serviceTypes.label,
+      plannedFor: plannedServices.plannedFor,
+      note: plannedServices.note,
+    })
+    .from(plannedServices)
+    .innerJoin(bikes, eq(bikes.id, plannedServices.bikeId))
+    .innerJoin(serviceTypes, eq(serviceTypes.id, plannedServices.serviceTypeId))
+    .where(
+      and(eq(plannedServices.orgId, org.id), isNull(plannedServices.doneAt), isNull(plannedServices.cancelledAt)),
+    );
+  for (const plan of openPlans) {
+    const days = daysUntil(new Date(`${plan.plannedFor}T00:00:00Z`), now);
+    if (days > 3) continue;
+    actionItems.push({
+      kind: "planned_service",
+      plannedId: plan.id,
+      bikeId: plan.bikeId,
+      registration: plan.registration,
+      serviceLabel: plan.label,
+      plannedFor: plan.plannedFor,
+      daysUntil: days,
+      note: plan.note,
+    });
+  }
+
   // Urgency order: a stranded/overdue bike outranks everything else, then
   // due services, then arrears (worse the longer it's gone on), then a
   // bike that's gone quiet, then licences (soonest first), then services
@@ -241,6 +284,7 @@ export async function getTodayData(): Promise<TodayData> {
     if (item.kind === "service") return KIND_RANK[`service:${item.status}`];
     if (item.kind === "licence_expiring") return KIND_RANK.licence_expiring + item.daysUntil / 1000;
     if (item.kind === "arrears") return KIND_RANK.arrears - item.daysInArrears / 1000;
+    if (item.kind === "planned_service") return item.daysUntil <= 0 ? 1.5 : 4.5;
     return KIND_RANK[item.kind];
   };
   actionItems.sort((a, b) => rank(a) - rank(b));

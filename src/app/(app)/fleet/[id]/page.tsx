@@ -9,6 +9,7 @@ import { ManualOdometerForm } from "@/components/fleet/manual-odometer-form";
 import { TrackerReplacementForm } from "@/components/fleet/tracker-replacement-form";
 import { MileageChart } from "@/components/fleet/mileage-chart";
 import { ServiceScheduleList } from "@/components/fleet/service-schedule-list";
+import { PlannedServices } from "@/components/fleet/planned-services";
 import { LogServiceForm } from "@/components/fleet/log-service-form";
 import { EndAssignmentForm } from "@/components/assignments/end-assignment-form";
 import { formatCents, formatDate, formatDateTime, formatKm } from "@/lib/format";
@@ -29,6 +30,7 @@ export default async function BikeDetailPage({ params }: PageProps<"/fleet/[id]"
     recentReadings,
     schedules,
     serviceHistory,
+    plannedServices,
     latestOdometerKm,
     lastSyncAttempt,
   } = detail;
@@ -240,6 +242,12 @@ export default async function BikeDetailPage({ params }: PageProps<"/fleet/[id]"
             </div>
             <ServiceScheduleList schedules={schedules} />
           </section>
+
+          <PlannedServices
+            bikeId={bike.id}
+            plans={plannedServices}
+            serviceTypes={schedules.map((s) => ({ serviceTypeId: s.serviceTypeId, label: s.label }))}
+          />
 
           {/* Status history */}
           <section className="rounded-xl border border-border bg-surface-raised p-5">

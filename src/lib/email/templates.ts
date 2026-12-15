@@ -15,6 +15,29 @@ export type ReminderPayloadMap = {
   licence_expiring: { driverId: string; driverName: string; daysUntil: number; expiresOn: string };
   bike_not_moved: { bikeId: string; registration: string; lastReadingAt: string };
   cartrack_sync_failed: { bikeId: string; registration: string };
+  planned_service: {
+    bikeId: string;
+    registration: string;
+    serviceLabel: string;
+    plannedFor: string;
+    daysUntil: number;
+    note: string | null;
+  };
+  weekly_report: WeeklyReportPayload;
+};
+
+/** Everything the Tuesday email shows, stored in the outbox row so sending never re-queries. */
+export type WeeklyReportPayload = {
+  weekStart: string;
+  weekEnd: string;
+  totalKm: number;
+  collectedCents: number;
+  chargedCents: number;
+  bikes: { registration: string; driverName: string | null; km: number }[];
+  owing: { name: string; balanceCents: number; daysInArrears: number }[];
+  servicesDone: { registration: string; label: string; performedAt: string }[];
+  upcoming: { registration: string; label: string; plannedFor: string }[];
+  stalled: string[];
 };
 
 export type ReminderTemplate = keyof ReminderPayloadMap;
@@ -103,6 +126,53 @@ export function renderReminderEmail<T extends ReminderTemplate>(
           `${p.registration} hasn't moved`,
           `<p style="color:#57534e;font-size:14px;">Last reading: ${formatDate(p.lastReadingAt, "d MMM yyyy, HH:mm")}.</p>`,
         ),
+      };
+    }
+    case "planned_service": {
+      const p = payload as ReminderPayloadMap["planned_service"];
+      const when = p.daysUntil <= 0 ? "today" : "tomorrow";
+      return {
+        subject: `${p.registration}: ${p.serviceLabel} planned for ${when}`,
+        html: shell(
+          `${p.registration}: ${p.serviceLabel} planned for ${when}`,
+          `<p style="color:#57534e;font-size:14px;">You planned this for ${formatDate(p.plannedFor, "EEEE d MMMM")}.${p.note ? ` Note: ${p.note}` : ""}</p>`,
+        ),
+      };
+    }
+    case "weekly_report": {
+      const p = payload as ReminderPayloadMap["weekly_report"];
+      const bikeRows = p.bikes.length
+        ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${p.bikes
+            .map((b) => row(`${b.registration}${b.driverName ? ` (${b.driverName})` : ""}`, formatKm(b.km)))
+            .join("")}</table>`
+        : `<p style="color:#57534e;font-size:14px;">No bikes yet.</p>`;
+      const owingRows = p.owing.length
+        ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${p.owing
+            .map((d) => row(`${d.name} (${d.daysInArrears}d behind)`, formatCents(d.balanceCents)))
+            .join("")}</table>`
+        : `<p style="color:#57534e;font-size:14px;">Nobody owes anything.</p>`;
+      const list = (items: string[]) =>
+        items.length
+          ? `<ul style="margin:0;padding-left:18px;color:#57534e;font-size:14px;">${items.map((i) => `<li>${i}</li>`).join("")}</ul>`
+          : "";
+      const h = (t: string) => `<h2 style="margin:20px 0 6px;font-size:15px;color:#1c1917;">${t}</h2>`;
+      const body =
+        `<p style="color:#57534e;font-size:14px;">${formatDate(p.weekStart, "d MMM")} to ${formatDate(p.weekEnd, "d MMM")}</p>` +
+        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${row("Distance covered", formatKm(p.totalKm))}${row("Rent collected", formatCents(p.collectedCents))}${row("Rent charged", formatCents(p.chargedCents))}</table>` +
+        h("Distance per bike") +
+        bikeRows +
+        h("Still owing") +
+        owingRows +
+        (p.servicesDone.length
+          ? h("Services done") + list(p.servicesDone.map((s) => `${s.registration}: ${s.label} (${formatDate(s.performedAt, "d MMM")})`))
+          : "") +
+        (p.upcoming.length
+          ? h("Planned services") + list(p.upcoming.map((s) => `${s.registration}: ${s.label} on ${formatDate(s.plannedFor, "EEE d MMM")}`))
+          : "") +
+        (p.stalled.length ? h("Bikes that haven't moved") + list(p.stalled) : "");
+      return {
+        subject: `Weekly report: ${formatKm(p.totalKm)} covered, ${formatCents(p.collectedCents)} collected`,
+        html: shell("Your weekly report", body),
       };
     }
     case "cartrack_sync_failed": {

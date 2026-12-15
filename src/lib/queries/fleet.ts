@@ -6,6 +6,7 @@ import {
   bikes,
   drivers,
   odometerReadings,
+  plannedServices,
   serviceTypes,
   services,
   telematicsSyncLog,
@@ -63,7 +64,7 @@ export async function getBikeDetail(orgId: string, bikeId: string) {
   });
   if (!bike) return null;
 
-  const [assignmentRows, statusHistory, recentReadings, schedules, lastSyncAttempt, serviceHistory] =
+  const [assignmentRows, statusHistory, recentReadings, schedules, lastSyncAttempt, serviceHistory, openPlans] =
     await Promise.all([
     db
       .select({
@@ -115,6 +116,19 @@ export async function getBikeDetail(orgId: string, bikeId: string) {
       .where(eq(services.bikeId, bikeId))
       .orderBy(desc(services.performedAt))
       .limit(20),
+    db
+      .select({
+        id: plannedServices.id,
+        label: serviceTypes.label,
+        plannedFor: plannedServices.plannedFor,
+        note: plannedServices.note,
+      })
+      .from(plannedServices)
+      .innerJoin(serviceTypes, eq(serviceTypes.id, plannedServices.serviceTypeId))
+      .where(
+        and(eq(plannedServices.bikeId, bikeId), isNull(plannedServices.doneAt), isNull(plannedServices.cancelledAt)),
+      )
+      .orderBy(plannedServices.plannedFor),
   ]);
 
   const openAssignment = assignmentRows.find((a) => a.endedAt === null) ?? null;
@@ -128,6 +142,7 @@ export async function getBikeDetail(orgId: string, bikeId: string) {
     recentReadings,
     schedules,
     serviceHistory,
+    plannedServices: openPlans,
     latestOdometerKm: latestOdometer?.readingKm ?? null,
     lastSyncAttempt: lastSyncAttempt[0] ?? null,
   };

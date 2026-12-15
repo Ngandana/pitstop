@@ -2,7 +2,7 @@ import "server-only";
 import { and, desc, eq, isNull, like, sql } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
 import { db } from "@/db";
-import { drivers, organisations, reminders, users } from "@/db/schema";
+import { bikes, drivers, organisations, plannedServices, reminders, serviceTypes, users } from "@/db/schema";
 import { daysUntil } from "@/lib/action-items";
 import { getDriverBalances } from "@/lib/queries/money";
 import { getDueServicesForOrg } from "@/lib/queries/servicing";
@@ -148,6 +148,43 @@ async function generateRemindersForOrg(
         }),
       );
     }
+  }
+
+  // --- Services the owner planned for a set day: the day before, and on the day ---
+  const openPlans = await db
+    .select({
+      id: plannedServices.id,
+      bikeId: plannedServices.bikeId,
+      registration: bikes.registration,
+      label: serviceTypes.label,
+      plannedFor: plannedServices.plannedFor,
+      note: plannedServices.note,
+    })
+    .from(plannedServices)
+    .innerJoin(bikes, eq(bikes.id, plannedServices.bikeId))
+    .innerJoin(serviceTypes, eq(serviceTypes.id, plannedServices.serviceTypeId))
+    .where(and(eq(plannedServices.orgId, org.id), isNull(plannedServices.doneAt), isNull(plannedServices.cancelledAt)));
+  for (const plan of openPlans) {
+    const days = daysUntil(new Date(`${plan.plannedFor}T00:00:00Z`), now);
+    if (days !== 1 && days !== 0) continue;
+    bump(
+      "planned_service",
+      await insertReminder({
+        orgId: org.id,
+        template: "planned_service",
+        recipient,
+        channels,
+        payload: {
+          bikeId: plan.bikeId,
+          registration: plan.registration,
+          serviceLabel: plan.label,
+          plannedFor: plan.plannedFor,
+          daysUntil: days,
+          note: plan.note,
+        },
+        baseDedupeKey: `planned_service:${plan.id}:${days}`,
+      }),
+    );
   }
 
   // --- Licence expiring: exactly 60 / 30 / 7 days out ---

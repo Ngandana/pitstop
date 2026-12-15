@@ -18,6 +18,7 @@ export type ServiceScheduleStatus = {
   maxIntervalDays: number;
   lastServiceKm: number;
   lastServiceAt: string;
+  lastServiceEstimated: boolean;
   currentKm: number | null;
   progress: number;
   status: ServiceStatus;
@@ -43,6 +44,7 @@ function toStatus(
     maxIntervalDays: number;
     lastServiceKm: number;
     lastServiceAt: string;
+    lastServiceEstimated: boolean;
   },
   registration: string,
   label: string,
@@ -69,6 +71,7 @@ function toStatus(
     maxIntervalDays: schedule.maxIntervalDays,
     lastServiceKm: schedule.lastServiceKm,
     lastServiceAt: schedule.lastServiceAt,
+    lastServiceEstimated: schedule.lastServiceEstimated,
     currentKm,
     progress,
     status: serviceStatusFromProgress(progress),
@@ -93,6 +96,7 @@ export async function getServiceStatusesForBike(bikeId: string): Promise<Service
       maxIntervalDays: serviceSchedules.maxIntervalDays,
       lastServiceKm: serviceSchedules.lastServiceKm,
       lastServiceAt: serviceSchedules.lastServiceAt,
+      lastServiceEstimated: serviceSchedules.lastServiceEstimated,
       label: serviceTypes.label,
     })
     .from(serviceSchedules)

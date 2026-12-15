@@ -1,4 +1,4 @@
-import { AlertTriangle, CircleDollarSign, IdCard, MessageCircle, Wrench } from "lucide-react";
+import { AlertTriangle, CalendarClock, CircleDollarSign, IdCard, MessageCircle, Wrench } from "lucide-react";
 import Link from "next/link";
 import type { ActionItem } from "@/lib/queries/today";
 import { formatCents, formatDate, formatKm } from "@/lib/format";
@@ -87,6 +87,33 @@ export function ActionItemCard({ item }: { item: ActionItem }) {
               message={`Hi ${item.driverName}, ${item.registration} is ${statusLabel} for a service (${item.serviceLabel}). Please bring it in when you can. - RideStack`}
             />
           )}
+        </div>
+      </li>
+    );
+  }
+
+  if (item.kind === "planned_service") {
+    const when =
+      item.daysUntil < 0
+        ? `was planned for ${formatDate(item.plannedFor, "EEE d MMM")}. Log it when done`
+        : item.daysUntil === 0
+          ? "is planned for today"
+          : item.daysUntil === 1
+            ? "is planned for tomorrow"
+            : `is planned for ${formatDate(item.plannedFor, "EEE d MMM")}`;
+    return (
+      <li
+        className={cn(
+          "flex items-start gap-3 rounded-lg border p-4",
+          SEVERITY_CLASSES[item.daysUntil < 0 ? "danger" : item.daysUntil === 0 ? "due" : "warning"],
+        )}
+      >
+        <CalendarClock className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <Link href={`/fleet/${item.bikeId}`} className="text-sm font-medium text-foreground hover:underline">
+            {item.registration}: {item.serviceLabel} {when}
+          </Link>
+          {item.note ? <p className="mt-0.5 text-xs text-text-secondary">{item.note}</p> : null}
         </div>
       </li>
     );
