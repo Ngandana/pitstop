@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { CircleCheck } from "lucide-react";
 import { getTodayData } from "@/lib/queries/today";
 import { ActionItemCard } from "@/components/today/action-item-card";
@@ -16,6 +17,9 @@ export default async function TodayPage() {
       <header>
         <h1 className="text-hero text-foreground">Today</h1>
         <p className="mt-1 text-sm text-text-secondary">{formatDate(new Date(), "EEEE, d MMMM")}</p>
+        <Link href="/reports" className="mt-2 inline-block text-sm font-medium text-foreground underline underline-offset-2">
+          Weekly report: distance, money and services
+        </Link>
       </header>
 
       <section aria-labelledby="action-items-heading">

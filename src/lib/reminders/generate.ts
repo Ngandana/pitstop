@@ -7,6 +7,7 @@ import { daysUntil } from "@/lib/action-items";
 import { getDriverBalances } from "@/lib/queries/money";
 import { getDueServicesForOrg } from "@/lib/queries/servicing";
 import { getStalledBikes } from "@/lib/queries/today";
+import { addDaysToDate, getWeeklyReport } from "@/lib/queries/report";
 
 const FLEET_TIMEZONE = "Africa/Johannesburg";
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -90,6 +91,22 @@ async function generateRemindersForOrg(
         channels,
         payload: { drivers: owing },
         baseDedupeKey: `weekly_rent_summary:${org.id}:${today}`,
+      }),
+    );
+  }
+
+  // --- Weekly report: Tuesdays, covering the Tuesday-to-Monday week that just ended. Email only. ---
+  if (org.emailRemindersEnabled && formatInTimeZone(now, FLEET_TIMEZONE, "EEEE") === "Tuesday") {
+    const weekStart = addDaysToDate(today, -7);
+    bump(
+      "weekly_report",
+      await insertReminder({
+        orgId: org.id,
+        template: "weekly_report",
+        recipient,
+        channels: ["email"],
+        payload: await getWeeklyReport(org.id, weekStart),
+        baseDedupeKey: `weekly_report:${org.id}:${weekStart}`,
       }),
     );
   }
