@@ -21,6 +21,11 @@ export const assignmentFormSchema = z.object({
   depositMethod: z.enum(PAYMENT_METHODS).default("cash"),
   startOdometerKm: z.coerce.number().int().nonnegative().max(500_000),
   rentDueWeekday: z.coerce.number().int().min(0).max(6).default(3),
+  billingMode: z.enum(["prorata", "whole_weeks"]).default("prorata"),
+  agreementType: z.enum(["rental", "rent_to_own"]).default("rental"),
+  /** Rent-to-own: the agreed total price and term. */
+  rtoTotalRands: optionalRands,
+  rtoTermWeeks: z.union([z.literal("").transform(() => undefined), z.coerce.number().int().positive().max(520)]).optional(),
   notes: z
     .string()
     .trim()
@@ -28,6 +33,23 @@ export const assignmentFormSchema = z.object({
     .nullable()
     .optional()
     .or(z.literal("").transform(() => null)),
+});
+
+const RANDS = z.union([z.literal("").transform(() => undefined), z.coerce.number().nonnegative("Can't be negative")]).optional();
+
+/** Editing an existing handover. Blank optional fields mean "leave as is" / "not given". */
+export const editAssignmentSchema = z.object({
+  assignmentId: z.string().uuid(),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the handover date"),
+  weeklyRentRands: z.coerce.number().positive("Weekly rent must be more than R0"),
+  depositRands: z.coerce.number().nonnegative().default(0),
+  rentDueWeekday: z.coerce.number().int().min(0).max(6),
+  billingMode: z.enum(["prorata", "whole_weeks"]),
+  agreementType: z.enum(["rental", "rent_to_own"]).default("rental"),
+  rtoTotalRands: RANDS,
+  rtoTermWeeks: z.union([z.literal("").transform(() => undefined), z.coerce.number().int().positive().max(520)]).optional(),
+  firstRentRands: RANDS,
+  notes: z.string().trim().max(2000).optional().or(z.literal("").transform(() => undefined)),
 });
 
 export type AssignmentFormInput = z.infer<typeof assignmentFormSchema>;

@@ -27,9 +27,12 @@ function todaySAST(): string {
 export function LogServiceForm({
   bikeId,
   serviceTypes,
+  latestKm,
 }: {
   bikeId: string;
-  serviceTypes: { serviceTypeId: string; label: string }[];
+  /** `due` items start ticked: they are what the visit is most likely for. */
+  serviceTypes: { serviceTypeId: string; label: string; due: boolean }[];
+  latestKm: number | null;
 }) {
   const [open, setOpen] = useState(false);
   const action = logService.bind(null, bikeId);
@@ -38,7 +41,7 @@ export function LogServiceForm({
   // Controlled for the same reason as ManualOdometerForm — React 19 clears
   // uncontrolled fields after every action, and a rejected reading must
   // survive so the owner can tick "override" and resubmit it.
-  const [odometerValue, setOdometerValue] = useState("");
+  const [odometerValue, setOdometerValue] = useState(latestKm !== null ? String(latestKm) : "");
   const [override, setOverride] = useState(false);
 
   const typeId = useId();
@@ -57,10 +60,10 @@ export function LogServiceForm({
     if (state?.ok) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setOpen(false);
-      setOdometerValue("");
+      setOdometerValue(latestKm !== null ? String(latestKm) : "");
       setOverride(false);
     }
-  }, [state]);
+  }, [state, latestKm]);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -74,28 +77,28 @@ export function LogServiceForm({
         <DialogHeader>
           <DialogTitle>Log a service</DialogTitle>
           <DialogDescription>
-            A completed service only — this resets that item&apos;s due date and moves the km
-            baseline forward.
+            Tick everything that was done at this visit. Each ticked item restarts its own due date and km.
+            The cost goes to the Ledger.
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={submitKeepingValues(formAction)} className="flex flex-col gap-4">
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={typeId}>Service</Label>
-            <select
-              id={typeId}
-              name="serviceTypeId"
-              required
-              disabled={pending}
-              className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {serviceTypes.map((t) => (
-                <option key={t.serviceTypeId} value={t.serviceTypeId}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          <fieldset className="flex flex-col gap-2" disabled={pending}>
+            <legend id={typeId} className="mb-1 text-sm font-medium text-foreground">What was done</legend>
+            {serviceTypes.map((t) => (
+              <label key={t.serviceTypeId} className="flex items-center gap-2 text-sm text-foreground">
+                <input
+                  type="checkbox"
+                  name="serviceTypeId"
+                  value={t.serviceTypeId}
+                  defaultChecked={t.due}
+                  className="size-4 rounded border-border accent-accent"
+                />
+                {t.label}
+                {t.due ? <span className="text-xs text-text-secondary">(due)</span> : null}
+              </label>
+            ))}
+          </fieldset>
 
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-2">
@@ -135,7 +138,7 @@ export function LogServiceForm({
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-2">
               <Label htmlFor={costId}>
-                Cost (R) <span className="font-normal text-text-muted">(optional)</span>
+                Total cost (R) <span className="font-normal text-text-muted">(whole visit)</span>
               </Label>
               <Input id={costId} name="costRands" type="number" inputMode="decimal" step="0.01" disabled={pending} />
             </div>

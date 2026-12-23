@@ -1,14 +1,19 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronLeft, Pencil, IdCard, Phone, Bike as BikeIcon } from "lucide-react";
+import { ChevronLeft, FileText, Pencil, IdCard, Phone, Bike as BikeIcon } from "lucide-react";
 import { getCurrentOrg } from "@/lib/queries/org";
 import { getDriverDetail } from "@/lib/queries/drivers";
 import { getDriverMoneySummary } from "@/lib/queries/money";
 import { getDriverActivity } from "@/lib/queries/audit";
 import { CloseAccountForm } from "@/components/drivers/close-account-form";
 import { ActivityLog } from "@/components/drivers/activity-log";
+import { DriverDocuments } from "@/components/drivers/driver-documents";
+import { getDriverDocuments } from "@/lib/queries/documents";
 import { getDriverPhotoUrl, getPaymentProofUrl } from "@/lib/storage";
 import { EndAssignmentForm } from "@/components/assignments/end-assignment-form";
+import { EditAssignmentForm } from "@/components/assignments/edit-assignment-form";
+import { PayoffLine } from "@/components/assignments/payoff-line";
+import { getRentToOwnPayoff } from "@/lib/queries/payoff";
 import { PaymentForm } from "@/components/drivers/payment-form";
 import { PastPaymentsForm } from "@/components/drivers/past-payments-form";
 import { SettleBalanceForm } from "@/components/drivers/settle-balance-form";
@@ -27,7 +32,11 @@ export default async function DriverDetailPage({ params }: PageProps<"/drivers/[
   if (!detail) notFound();
 
   const { driver, openAssignment, assignments } = detail;
-  const [money, activity] = await Promise.all([getDriverMoneySummary(id), getDriverActivity(org.id, id)]);
+  const [money, activity, documents] = await Promise.all([
+    getDriverMoneySummary(id),
+    getDriverActivity(org.id, id),
+    getDriverDocuments(org.id, id),
+  ]);
   const photoUrl = driver.photoStorageKey ? await getDriverPhotoUrl(driver.photoStorageKey) : null;
 
   const paymentsWithProof = await Promise.all(
@@ -37,6 +46,7 @@ export default async function DriverDetailPage({ params }: PageProps<"/drivers/[
     })),
   );
 
+  const payoff = openAssignment ? await getRentToOwnPayoff(org.id, openAssignment) : null;
   const owing = money.balanceCents > 0;
   const paymentAssignments = assignments.map((a) => ({
     id: a.id,
@@ -157,10 +167,33 @@ export default async function DriverDetailPage({ params }: PageProps<"/drivers/[
                 {formatCents(openAssignment.weeklyRentCents)}/wk
               </p>
             </div>
-            <EndAssignmentForm
-              assignmentId={openAssignment.id}
-              minOdometerKm={openAssignment.startOdometerKm}
-            />
+            {payoff ? <PayoffLine payoff={payoff} /> : null}
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href={`/contracts/${openAssignment.id}`}
+                target="_blank"
+                className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-border px-4 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-surface-sunken"
+              >
+                <FileText className="size-4" aria-hidden="true" />
+                Agreement
+              </Link>
+              <EditAssignmentForm
+                assignmentId={openAssignment.id}
+                startDate={formatDate(openAssignment.startedAt, "yyyy-MM-dd")}
+                weeklyRentCents={openAssignment.weeklyRentCents}
+                depositCents={openAssignment.depositCents}
+                rentDueWeekday={openAssignment.rentDueWeekday}
+                billingMode={openAssignment.billingMode}
+                agreementType={openAssignment.agreementType}
+                rtoTotalCents={openAssignment.rtoTotalCents}
+                rtoTermWeeks={openAssignment.rtoTermWeeks}
+                notes={openAssignment.notes}
+              />
+              <EndAssignmentForm
+                assignmentId={openAssignment.id}
+                minOdometerKm={openAssignment.startOdometerKm}
+              />
+            </div>
           </div>
         ) : (
           <div className="flex flex-col items-start gap-3">
@@ -176,6 +209,8 @@ export default async function DriverDetailPage({ params }: PageProps<"/drivers/[
       </section>
 
       <DriverMoneySection driverId={driver.id} charges={money.charges} paymentsList={paymentsWithProof} />
+
+      <DriverDocuments driverId={driver.id} documents={documents} />
 
       <ActivityLog rows={activity} />
 

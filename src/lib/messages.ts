@@ -14,6 +14,8 @@ export function bikeMessage(p: {
   services: { label: string; status: "warning" | "due" | "overdue"; remainingText: string | null }[];
   planned: { label: string; whenText: string }[];
   stalledText: string | null;
+  /** Rent-to-own: servicing is the driver's to book and pay for. */
+  driverPays?: boolean;
 }): string {
   const lines: string[] = [];
   for (const s of p.services) {
@@ -23,7 +25,11 @@ export function bikeMessage(p: {
   if (p.stalledText) lines.push(`- ${p.stalledText}`);
 
   const hasService = p.services.length > 0 || p.planned.length > 0;
-  const closing = hasService ? "Please bring it in when you can." : "Please check in when you get a chance.";
+  const closing = !hasService
+    ? "Please check in when you get a chance."
+    : p.driverPays
+      ? "As this bike is on rent-to-own, servicing is yours to book and pay for. Please get it done and send me the slip."
+      : "Please bring it in when you can.";
   return [`Hi ${p.driverName}, about ${p.registration}:`, ...lines, closing, "- RideStack"].join("\n");
 }
 

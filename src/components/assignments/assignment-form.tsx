@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,8 @@ import { HandoverPhotoCapture, type PhotoState } from "./handover-photo-capture"
 import { HANDOVER_PHOTO_ANGLES } from "@/lib/validation/assignments";
 import { computeNextRentPeriod } from "@/lib/money/rent-period";
 import { formatCents, formatDate } from "@/lib/format";
+import { formatPhone } from "@/lib/phone";
+import { AgreementFields, type BillingMode } from "./agreement-fields";
 import { createAssignment } from "@/app/(app)/assignments/actions";
 import type { FormResult } from "@/app/(app)/fleet/actions";
 
@@ -32,7 +34,7 @@ export function AssignmentForm({
   defaultDepositRands,
 }: {
   bikes: { id: string; registration: string; make: string; model: string }[];
-  drivers: { id: string; fullName: string }[];
+  drivers: { id: string; fullName: string; phoneE164: string }[];
   defaultBikeId?: string;
   defaultDriverId?: string;
   /** From Settings' rent policy defaults (§7) — pre-fills only, never required. */
@@ -42,6 +44,10 @@ export function AssignmentForm({
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<FormResult | null>(null);
   const [photos, setPhotos] = useState<PhotoState>({});
+  const [billingMode, setBillingMode] = useState<BillingMode>("prorata");
+  const formRef = useRef<HTMLFormElement>(null);
+  const pendingData = useRef<FormData | null>(null);
+  const [review, setReview] = useState<{ label: string; value: string }[] | null>(null);
 
   // en-CA formats as YYYY-MM-DD
   const [today] = useState(() =>
@@ -60,6 +66,7 @@ export function AssignmentForm({
           rentDueWeekday: dueWeekday,
           weeklyRentCents,
           lastChargePeriodEnd: null,
+          billingMode,
         })
       : null;
 
@@ -81,6 +88,45 @@ export function AssignmentForm({
       if (file) formData.set(`photo_${angle}`, file, `${angle}.jpg`);
     }
 
+    // Show everything on one screen first, so a wrong date, rent, deposit or phone is caught before saving.
+    const bike = bikes.find((b) => b.id === formData.get("bikeId"));
+    const driver = drivers.find((d) => d.id === formData.get("driverId"));
+    const rands = (v: FormDataEntryValue | null) => (v === null || v === "" ? 0 : Math.round(Number(v) * 100));
+    const rows = [
+      { label: "Driver", value: driver ? driver.fullName : "Not chosen" },
+      { label: "WhatsApp number", value: driver ? formatPhone(driver.phoneE164) : "-" },
+      { label: "Bike", value: bike ? `${bike.registration} (${bike.make} ${bike.model})` : "Not chosen" },
+      { label: "Handover date", value: startDate ? formatDate(startDate) : "Not set" },
+      { label: "Weekly rent", value: formatCents(rands(formData.get("weeklyRentRands"))) },
+      { label: "Pay day", value: WEEKDAYS[Number(formData.get("rentDueWeekday"))]?.label ?? "-" },
+      { label: "Deposit agreed", value: formatCents(rands(formData.get("depositRands"))) },
+      { label: "Deposit received now", value: formatCents(rands(formData.get("depositReceivedRands"))) },
+      {
+        label: "First rent",
+        value: firstCharge
+          ? billingMode === "whole_weeks" && firstCharge.periodStart > today
+            ? `Starts ${formatDate(firstCharge.periodStart)}`
+            : `${formatCents(rands(formData.get("firstRentRands")))} for ${formatDate(firstCharge.periodStart)} to ${formatDate(firstCharge.periodEnd)}`
+          : "-",
+      },
+      { label: "Billing", value: billingMode === "whole_weeks" ? "Whole weeks from the first pay day" : "Pro rata from the handover day" },
+      {
+        label: "Agreement",
+        value:
+          formData.get("agreementType") === "rent_to_own"
+            ? `Rent-to-own, ${formatCents(rands(formData.get("rtoTotalRands")))} over ${formData.get("rtoTermWeeks") || "?"} weeks`
+            : "Rental",
+      },
+      { label: "Starting odometer", value: `${formData.get("startOdometerKm") ?? ""} km` },
+    ];
+    pendingData.current = formData;
+    setReview(rows);
+  }
+
+  function confirmAndSave() {
+    const formData = pendingData.current;
+    if (!formData) return;
+    setReview(null);
     startTransition(async () => {
       const outcome = await createAssignment(formData);
       // A successful action calls redirect(), which throws internally and
@@ -102,7 +148,7 @@ export function AssignmentForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-6" noValidate>
+    <form ref={formRef} onSubmit={handleSubmit} className="flex flex-col gap-6" noValidate>
       {result && !result.ok ? (
         <p className="rounded-lg border border-danger/30 bg-danger-surface px-4 py-3 text-sm text-danger">
           {result.error}
@@ -300,6 +346,13 @@ export function AssignmentForm({
         </p>
       </div>
 
+      <AgreementFields
+        billingMode={billingMode}
+        onBillingModeChange={setBillingMode}
+        weeklyRentCents={weeklyRentCents > 0 ? weeklyRentCents : 0}
+        disabled={pending}
+      />
+
       <div className="flex flex-col gap-2">
         <Label htmlFor="notes">Notes (optional)</Label>
         <Textarea id="notes" name="notes" disabled={pending} rows={3} />
@@ -317,18 +370,40 @@ export function AssignmentForm({
         <HandoverPhotoCapture photos={photos} onPhotosChange={setPhotos} />
       </div>
 
-      <div>
-        <Button type="submit" disabled={pending} className="h-11">
-          {pending ? (
-            <>
-              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              Saving…
-            </>
-          ) : (
-            "Hand over bike"
-          )}
-        </Button>
-      </div>
+      {review ? (
+        <div role="dialog" aria-label="Check the handover" className="flex flex-col gap-3 rounded-xl border-2 border-accent/40 bg-surface-raised p-4">
+          <h2 className="text-sm font-semibold text-foreground">Check this before saving</h2>
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[auto_1fr]">
+            {review.map((r) => (
+              <div key={r.label} className="contents">
+                <dt className="text-text-secondary">{r.label}</dt>
+                <dd className="font-medium text-foreground">{r.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" onClick={confirmAndSave} disabled={pending} className="h-11">
+              Looks right, save
+            </Button>
+            <Button type="button" variant="outline" onClick={() => setReview(null)} className="h-11">
+              Go back and change
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div>
+          <Button type="submit" disabled={pending} className="h-11">
+            {pending ? (
+              <>
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                Saving…
+              </>
+            ) : (
+              "Review and hand over"
+            )}
+          </Button>
+        </div>
+      )}
     </form>
   );
 }

@@ -69,6 +69,12 @@ export async function getDriverDetail(orgId: string, driverId: string) {
       depositCents: assignments.depositCents,
       startOdometerKm: assignments.startOdometerKm,
       endOdometerKm: assignments.endOdometerKm,
+      rentDueWeekday: assignments.rentDueWeekday,
+      billingMode: assignments.billingMode,
+      agreementType: assignments.agreementType,
+      rtoTotalCents: assignments.rtoTotalCents,
+      rtoTermWeeks: assignments.rtoTermWeeks,
+      notes: assignments.notes,
     })
     .from(assignments)
     .innerJoin(bikes, eq(bikes.id, assignments.bikeId))

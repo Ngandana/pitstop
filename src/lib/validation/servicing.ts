@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 export const logServiceSchema = z.object({
-  serviceTypeId: z.string().uuid(),
+  /** Validated as a list in the action: one visit can cover several items. */
+  serviceTypeId: z.string().uuid().optional(),
   odometerKm: z.coerce.number().int().nonnegative().max(500_000),
   performedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD"),
   costRands: z.coerce

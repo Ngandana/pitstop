@@ -1,6 +1,7 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lt, lte } from "drizzle-orm";
 import { db } from "@/db";
-import { assignments, bikes, payments, rentCharges, services } from "@/db/schema";
+import { assignments, bikes, expenses, odometerReadings, payments, rentCharges, services } from "@/db/schema";
+import { distanceInWindow } from "@/lib/telematics/distance";
 import { calculateArrears, calculateBalance, calculateWeeksBehind, type ChargeLike } from "@/lib/money/balance";
 
 export type DriverMoneySummary = {
@@ -149,20 +150,48 @@ export type LedgerRow = {
   registration: string;
   chargedCents: number;
   collectedCents: number;
+  /** Services logged with a cost. */
   maintenanceCents: number;
+  /** Other costs entered against this bike: tyres, repairs, the box, insurance... */
+  expensesCents: number;
+  /** collected - maintenance - expenses */
   netCents: number;
+  /** Distance covered in the month, from plausible odometer steps. */
+  kmDriven: number;
+  /** (maintenance + expenses) per km driven, in cents; null when no distance is known. */
+  costPerKmCents: number | null;
+};
+
+export type ExpenseRow = {
+  id: string;
+  bikeId: string | null;
+  registration: string | null;
+  category: string;
+  amountCents: number;
+  incurredOn: string;
+  note: string | null;
+};
+
+export type Ledger = {
+  rows: LedgerRow[];
+  /** Costs not tied to one bike, e.g. the Cartrack subscription. */
+  fleetExpensesCents: number;
+  expenses: ExpenseRow[];
 };
 
 /**
- * §7's /ledger screen: rent charged vs collected vs maintenance spend,
- * net per bike, for one calendar month. rent_charges/payments/services
- * don't carry bike_id directly (charges/payments key off assignment_id),
- * so this joins through assignments — fetched and aggregated in JS
- * rather than via SQL date_trunc, consistent with this codebase's
- * small-fleet-sized-data approach elsewhere.
+ * §7's /ledger screen for one calendar month: rent charged vs collected, what the
+ * bike cost to keep on the road (services + expenses), the true net, and cost per
+ * km. rent_charges/payments don't carry bike_id directly (they key off
+ * assignment_id), so those join through assignments. Aggregated in JS: the data is
+ * small-fleet sized.
  */
-export async function getLedgerForMonth(orgId: string, monthStart: string, monthEnd: string): Promise<LedgerRow[]> {
-  const [chargeRows, paymentRows, serviceRows, bikeRows] = await Promise.all([
+export async function getLedgerForMonth(orgId: string, monthStart: string, monthEnd: string): Promise<Ledger> {
+  const from = new Date(`${monthStart}T00:00:00+02:00`);
+  const next = new Date(`${monthEnd}T00:00:00+02:00`);
+  next.setUTCDate(next.getUTCDate() + 1);
+
+  const [chargeRows, paymentRows, serviceRows, bikeRows, expenseRows, readingRows, priorRows] = await Promise.all([
     db
       .select({ bikeId: assignments.bikeId, amountCents: rentCharges.amountCents, waivedCents: rentCharges.waivedCents, periodStart: rentCharges.periodStart })
       .from(rentCharges)
@@ -177,18 +206,42 @@ export async function getLedgerForMonth(orgId: string, monthStart: string, month
       .select({ bikeId: services.bikeId, costCents: services.costCents, performedAt: services.performedAt })
       .from(services)
       .where(eq(services.orgId, orgId)),
-    db.query.bikes.findMany({ where: eq(bikes.orgId, orgId) }),
+    db.query.bikes.findMany({ where: and(eq(bikes.orgId, orgId), isNull(bikes.deletedAt)) }),
+    db
+      .select()
+      .from(expenses)
+      .where(and(eq(expenses.orgId, orgId), isNull(expenses.voidedAt), gte(expenses.incurredOn, monthStart), lte(expenses.incurredOn, monthEnd)))
+      .orderBy(desc(expenses.incurredOn)),
+    db
+      .select({ bikeId: odometerReadings.bikeId, km: odometerReadings.readingKm, at: odometerReadings.recordedAt, override: odometerReadings.overrideFlag })
+      .from(odometerReadings)
+      .where(and(eq(odometerReadings.orgId, orgId), gte(odometerReadings.recordedAt, from), lt(odometerReadings.recordedAt, next)))
+      .orderBy(asc(odometerReadings.recordedAt)),
+    db
+      .selectDistinctOn([odometerReadings.bikeId], { bikeId: odometerReadings.bikeId, km: odometerReadings.readingKm, at: odometerReadings.recordedAt })
+      .from(odometerReadings)
+      .where(and(eq(odometerReadings.orgId, orgId), lt(odometerReadings.recordedAt, from)))
+      .orderBy(odometerReadings.bikeId, desc(odometerReadings.recordedAt)),
   ]);
 
   const byBike = new Map<string, LedgerRow>();
   for (const bike of bikeRows) {
+    const before = priorRows.find((r) => r.bikeId === bike.id);
+    const kmDriven = distanceInWindow(
+      before ? { km: before.km, at: before.at } : null,
+      readingRows.filter((r) => r.bikeId === bike.id).map((r) => ({ km: r.km, at: r.at, override: r.override })),
+      from,
+    );
     byBike.set(bike.id, {
       bikeId: bike.id,
       registration: bike.registration,
       chargedCents: 0,
       collectedCents: 0,
       maintenanceCents: 0,
+      expensesCents: 0,
       netCents: 0,
+      kmDriven,
+      costPerKmCents: null,
     });
   }
 
@@ -213,9 +266,33 @@ export async function getLedgerForMonth(orgId: string, monthStart: string, month
     if (row) row.maintenanceCents += s.costCents;
   }
 
-  for (const row of byBike.values()) {
-    row.netCents = row.collectedCents - row.maintenanceCents;
+  let fleetExpensesCents = 0;
+  const bikeName = new Map(bikeRows.map((b) => [b.id, b.registration]));
+  for (const e of expenseRows) {
+    if (e.bikeId === null) fleetExpensesCents += e.amountCents;
+    else {
+      const row = byBike.get(e.bikeId);
+      if (row) row.expensesCents += e.amountCents;
+    }
   }
 
-  return [...byBike.values()].sort((a, b) => a.registration.localeCompare(b.registration));
+  for (const row of byBike.values()) {
+    row.netCents = row.collectedCents - row.maintenanceCents - row.expensesCents;
+    const cost = row.maintenanceCents + row.expensesCents;
+    row.costPerKmCents = row.kmDriven > 0 && cost > 0 ? Math.round(cost / row.kmDriven) : null;
+  }
+
+  return {
+    rows: [...byBike.values()].sort((a, b) => a.registration.localeCompare(b.registration)),
+    fleetExpensesCents,
+    expenses: expenseRows.map((e) => ({
+      id: e.id,
+      bikeId: e.bikeId,
+      registration: e.bikeId ? (bikeName.get(e.bikeId) ?? null) : null,
+      category: e.category,
+      amountCents: e.amountCents,
+      incurredOn: e.incurredOn,
+      note: e.note,
+    })),
+  };
 }

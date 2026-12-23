@@ -46,6 +46,12 @@ export const paymentMethodEnum = pgEnum("payment_method", [
   "other",
 ]);
 
+/** How the first (part) week is billed: pro rata from the handover day, or whole weeks from the first pay day. */
+export const billingModeEnum = pgEnum("billing_mode", ["prorata", "whole_weeks"]);
+
+/** A plain rental runs forever; rent-to-own has a total price and ends with the bike changing hands. */
+export const agreementTypeEnum = pgEnum("agreement_type", ["rental", "rent_to_own"]);
+
 /** What a payment is for. Deposits are money held, so they never count against the rent balance. */
 export const paymentKindEnum = pgEnum("payment_kind", ["rent", "deposit"]);
 

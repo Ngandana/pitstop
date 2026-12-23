@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AlertTriangle, ChevronLeft, Pencil, Satellite, UserPlus } from "lucide-react";
+import { AlertTriangle, ChevronLeft, FileText, Pencil, Satellite, UserPlus } from "lucide-react";
 import { getCurrentOrg } from "@/lib/queries/org";
 import { getBikeDetail } from "@/lib/queries/fleet";
 import { BikeStatusBadge } from "@/components/bike-status-badge";
@@ -12,6 +12,9 @@ import { ServiceScheduleList } from "@/components/fleet/service-schedule-list";
 import { PlannedServices } from "@/components/fleet/planned-services";
 import { LogServiceForm } from "@/components/fleet/log-service-form";
 import { EndAssignmentForm } from "@/components/assignments/end-assignment-form";
+import { EditAssignmentForm } from "@/components/assignments/edit-assignment-form";
+import { PayoffLine } from "@/components/assignments/payoff-line";
+import { getRentToOwnPayoff } from "@/lib/queries/payoff";
 import { formatCents, formatDate, formatDateTime, formatKm } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +37,7 @@ export default async function BikeDetailPage({ params }: PageProps<"/fleet/[id]"
     latestOdometerKm,
     lastSyncAttempt,
   } = detail;
+  const payoff = openAssignment ? await getRentToOwnPayoff(org.id, openAssignment) : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -94,10 +98,33 @@ export default async function BikeDetailPage({ params }: PageProps<"/fleet/[id]"
                     </p>
                   </div>
                 </div>
-                <EndAssignmentForm
-                  assignmentId={openAssignment.id}
-                  minOdometerKm={openAssignment.startOdometerKm}
-                />
+                {payoff ? <PayoffLine payoff={payoff} /> : null}
+                <div className="flex flex-wrap gap-2">
+              <Link
+                href={`/contracts/${openAssignment.id}`}
+                target="_blank"
+                className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-border px-4 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-surface-sunken"
+              >
+                <FileText className="size-4" aria-hidden="true" />
+                Agreement
+              </Link>
+                  <EditAssignmentForm
+                assignmentId={openAssignment.id}
+                startDate={formatDate(openAssignment.startedAt, "yyyy-MM-dd")}
+                weeklyRentCents={openAssignment.weeklyRentCents}
+                depositCents={openAssignment.depositCents}
+                rentDueWeekday={openAssignment.rentDueWeekday}
+                billingMode={openAssignment.billingMode}
+                agreementType={openAssignment.agreementType}
+                rtoTotalCents={openAssignment.rtoTotalCents}
+                rtoTermWeeks={openAssignment.rtoTermWeeks}
+                notes={openAssignment.notes}
+              />
+                  <EndAssignmentForm
+                    assignmentId={openAssignment.id}
+                    minOdometerKm={openAssignment.startOdometerKm}
+                  />
+                </div>
               </div>
             ) : (
               <div className="flex flex-col items-start gap-3">
@@ -237,7 +264,8 @@ export default async function BikeDetailPage({ params }: PageProps<"/fleet/[id]"
               <h2 className="text-sm font-semibold text-foreground">Service schedule</h2>
               <LogServiceForm
                 bikeId={bike.id}
-                serviceTypes={schedules.map((s) => ({ serviceTypeId: s.serviceTypeId, label: s.label }))}
+                serviceTypes={schedules.map((s) => ({ serviceTypeId: s.serviceTypeId, label: s.label, due: s.status !== "ok" }))}
+                latestKm={latestOdometerKm}
               />
             </div>
             <ServiceScheduleList schedules={schedules} />

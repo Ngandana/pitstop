@@ -51,6 +51,7 @@ function BikeCardView({ card, now, snoozed }: { card: BikeCard; now: Date; snooz
           registration: card.registration,
           services: card.services,
           planned: card.planned.map((p) => ({ label: p.label, whenText: dayWord(p.daysUntil) })),
+          driverPays: card.driverPaysService,
           stalledText: card.stalledSince
             ? `No movement since ${formatDate(card.stalledSince, "d MMM, HH:mm")}`
             : null,
@@ -66,6 +67,7 @@ function BikeCardView({ card, now, snoozed }: { card: BikeCard; now: Date; snooz
             {card.registration}
           </Link>
           {card.driverName ? <span className="text-xs text-text-secondary">· {card.driverName}</span> : null}
+          {card.driverPaysService ? <span className="rounded-md bg-surface-sunken px-1.5 py-0.5 text-[11px] font-semibold text-text-secondary">Driver pays for servicing</span> : null}
         </div>
         <ul className="mt-2 flex flex-col gap-1.5">
           {card.services.map((s) => (

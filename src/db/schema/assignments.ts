@@ -11,7 +11,7 @@ import { sql } from "drizzle-orm";
 import { bikes } from "./bikes";
 import { drivers } from "./drivers";
 import { organisations } from "./organisations";
-import { handoverPhotoAngleEnum, handoverPhotoPhaseEnum } from "./enums";
+import { agreementTypeEnum, billingModeEnum, handoverPhotoAngleEnum, handoverPhotoPhaseEnum } from "./enums";
 
 export const assignments = pgTable(
   "assignments",
@@ -36,6 +36,12 @@ export const assignments = pgTable(
     startOdometerKm: integer("start_odometer_km").notNull(),
     endOdometerKm: integer("end_odometer_km"),
     notes: text("notes"),
+    billingMode: billingModeEnum("billing_mode").notNull().default("prorata"),
+    agreementType: agreementTypeEnum("agreement_type").notNull().default("rental"),
+    /** Rent-to-own only: the agreed total price. Weekly rent is the instalment. */
+    rtoTotalCents: bigint("rto_total_cents", { mode: "number" }),
+    /** Rent-to-own only: the agreed term in weeks (about 8 months = 35). */
+    rtoTermWeeks: integer("rto_term_weeks"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

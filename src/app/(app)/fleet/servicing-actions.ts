@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { odometerReadings, plannedServices, serviceSchedules, services } from "@/db/schema";
 import { logServiceSchema, planServiceSchema, updateServiceScheduleSchema } from "@/lib/validation/servicing";
@@ -46,13 +46,17 @@ export async function logService(
   const data = parsed.data;
   const override = formData.get("override") === "on";
 
+  // One workshop visit often covers several items (oil + brakes): every ticked item gets logged together.
+  const typeIds = [...new Set(formData.getAll("serviceTypeId").map(String))];
+  if (typeIds.length === 0) return { ok: false, error: "Tick at least one service that was done." };
+
   const org = await getCurrentOrg();
   if (!(await findBikeInOrg(org.id, bikeId))) return { ok: false, error: "Bike not found." };
-  const schedule = await db.query.serviceSchedules.findFirst({
-    where: and(eq(serviceSchedules.bikeId, bikeId), eq(serviceSchedules.serviceTypeId, data.serviceTypeId)),
+  const schedules = await db.query.serviceSchedules.findMany({
+    where: and(eq(serviceSchedules.bikeId, bikeId), inArray(serviceSchedules.serviceTypeId, typeIds)),
   });
-  if (!schedule) {
-    return { ok: false, error: "No schedule found for this service type on this bike." };
+  if (schedules.length !== typeIds.length) {
+    return { ok: false, error: "No schedule found for one of these service types on this bike." };
   }
 
   const isToday = data.performedAt === todaySAST();
@@ -80,16 +84,43 @@ export async function logService(
 
   try {
     await db.transaction(async (tx) => {
-      await tx.insert(services).values({
-        orgId: org.id,
-        bikeId,
-        serviceTypeId: data.serviceTypeId,
-        odometerKm: data.odometerKm,
-        performedAt: data.performedAt,
-        costCents: centsFromRands(data.costRands),
-        workshopName: data.workshopName ?? null,
-        notes: data.notes ?? null,
-      });
+      // The visit's total cost goes on the first item only, so it is counted once in the Ledger.
+      for (const [i, schedule] of schedules.entries()) {
+        await tx.insert(services).values({
+          orgId: org.id,
+          bikeId,
+          serviceTypeId: schedule.serviceTypeId,
+          odometerKm: data.odometerKm,
+          performedAt: data.performedAt,
+          costCents: i === 0 ? centsFromRands(data.costRands) : null,
+          workshopName: data.workshopName ?? null,
+          notes: i === 0 ? (data.notes ?? null) : data.notes ? `${data.notes} (same visit)` : "Same visit",
+        });
+
+        await tx
+          .update(serviceSchedules)
+          .set({
+            lastServiceKm: data.odometerKm,
+            lastServiceAt: data.performedAt,
+            lastServiceEstimated: false, // a real, logged service replaces any guess
+            updatedAt: new Date(),
+          })
+          .where(eq(serviceSchedules.id, schedule.id));
+
+        // Doing the service settles any plan for it.
+        await tx
+          .update(plannedServices)
+          .set({ doneAt: new Date() })
+          .where(
+            and(
+              eq(plannedServices.orgId, org.id),
+              eq(plannedServices.bikeId, bikeId),
+              eq(plannedServices.serviceTypeId, schedule.serviceTypeId),
+              isNull(plannedServices.doneAt),
+              isNull(plannedServices.cancelledAt),
+            ),
+          );
+      }
 
       if (isToday) {
         await tx.insert(odometerReadings).values({
@@ -100,30 +131,6 @@ export async function logService(
           overrideFlag: override,
         });
       }
-
-      await tx
-        .update(serviceSchedules)
-        .set({
-          lastServiceKm: data.odometerKm,
-          lastServiceAt: data.performedAt,
-          lastServiceEstimated: false, // a real, logged service replaces any guess
-          updatedAt: new Date(),
-        })
-        .where(eq(serviceSchedules.id, schedule.id));
-
-      // Doing the service settles any plan for it.
-      await tx
-        .update(plannedServices)
-        .set({ doneAt: new Date() })
-        .where(
-          and(
-            eq(plannedServices.orgId, org.id),
-            eq(plannedServices.bikeId, bikeId),
-            eq(plannedServices.serviceTypeId, data.serviceTypeId),
-            isNull(plannedServices.doneAt),
-            isNull(plannedServices.cancelledAt),
-          ),
-        );
     });
   } catch {
     return { ok: false, error: "Couldn't log the service. Try again." };

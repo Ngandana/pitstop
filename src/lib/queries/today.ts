@@ -62,6 +62,8 @@ export type BikeCard = CardMeta & {
   services: ServiceLine[];
   planned: PlannedLine[];
   stalledSince: Date | null;
+  /** Rent-to-own: servicing is the driver's cost and job. */
+  driverPaysService: boolean;
 };
 
 export type DriverCard = CardMeta & {
@@ -162,6 +164,7 @@ export async function getTodayDataForOrg(org: { id: string; name: string | null 
           phoneE164: drivers.phoneE164,
           weeklyRentCents: assignments.weeklyRentCents,
           rentDueWeekday: assignments.rentDueWeekday,
+          agreementType: assignments.agreementType,
           bikeRegistration: bikes.registration,
         })
         .from(assignments)
@@ -263,6 +266,7 @@ export async function getTodayDataForOrg(org: { id: string; name: string | null 
       services,
       planned,
       stalledSince,
+      driverPaysService: assignment?.agreementType === "rent_to_own",
     });
   }
 

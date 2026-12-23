@@ -12,8 +12,11 @@ import { assignments, bikes, drivers, handoverPhotos, odometerReadings, payments
 import {
   HANDOVER_PHOTO_ANGLES,
   assignmentFormSchema,
+  editAssignmentSchema,
   endAssignmentSchema,
 } from "@/lib/validation/assignments";
+import { applyAssignmentEdit } from "@/lib/money/edit-assignment";
+import { recordAudit } from "@/lib/audit";
 import { changeBikeStatus } from "@/lib/bikes/status";
 import { getCurrentOrg } from "@/lib/queries/org";
 import { uploadHandoverPhoto } from "@/lib/storage";
@@ -100,6 +103,7 @@ export async function createAssignment(formData: FormData): Promise<FormResult> 
     rentDueWeekday: data.rentDueWeekday,
     weeklyRentCents,
     lastChargePeriodEnd: null,
+    billingMode: data.billingMode,
   });
   const firstRentCents =
     data.firstRentRands === undefined ? firstPeriod.amountCents : Math.round(data.firstRentRands * 100);
@@ -137,6 +141,13 @@ export async function createAssignment(formData: FormData): Promise<FormResult> 
         depositCents: Math.round(data.depositRands * 100),
         startOdometerKm: data.startOdometerKm,
         rentDueWeekday: data.rentDueWeekday,
+        billingMode: data.billingMode,
+        agreementType: data.agreementType,
+        rtoTotalCents:
+          data.agreementType === "rent_to_own" && data.rtoTotalRands !== undefined
+            ? Math.round(data.rtoTotalRands * 100)
+            : null,
+        rtoTermWeeks: data.agreementType === "rent_to_own" ? (data.rtoTermWeeks ?? null) : null,
         notes: data.notes ?? null,
       });
 
@@ -153,14 +164,17 @@ export async function createAssignment(formData: FormData): Promise<FormResult> 
       }
 
       // Written here (not left to the daily job) so the agreed amount is what's charged.
-      await tx.insert(rentCharges).values({
-        orgId: org.id,
-        assignmentId,
-        driverId: data.driverId,
-        periodStart: firstPeriod.periodStart,
-        periodEnd: firstPeriod.periodEnd,
-        amountCents: firstRentCents,
-      });
+      // Whole-weeks billing may not have reached its first pay day yet; the daily job adds it then.
+      if (firstPeriod.periodStart <= today) {
+        await tx.insert(rentCharges).values({
+          orgId: org.id,
+          assignmentId,
+          driverId: data.driverId,
+          periodStart: firstPeriod.periodStart,
+          periodEnd: firstPeriod.periodEnd,
+          amountCents: firstRentCents,
+        });
+      }
 
       if (depositReceivedCents > 0) {
         await tx.insert(payments).values({
@@ -209,6 +223,58 @@ export async function createAssignment(formData: FormData): Promise<FormResult> 
   revalidatePath("/drivers");
   revalidatePath("/");
   redirect(`/fleet/${data.bikeId}`);
+}
+
+/** Fix a handover's terms (date, rent, pay day, deposit, billing, agreement). History is kept: stale rent charges are waived and the right ones added. */
+export async function editAssignment(
+  _prev: FormResult | null,
+  formData: FormData,
+): Promise<FormResult> {
+  const parsed = editAssignmentSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    const fieldErrors: Record<string, string> = {};
+    for (const issue of parsed.error.issues) fieldErrors[String(issue.path[0])] = issue.message;
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the form.", fieldErrors };
+  }
+  const d = parsed.data;
+  const org = await getCurrentOrg();
+
+  let outcome:
+    | { ok: true; changes: string[]; driverId: string; bikeId: string }
+    | { ok: false; error: string };
+  try {
+    outcome = await db.transaction(async (tx) => {
+      const r = await applyAssignmentEdit(tx, org.id, d.assignmentId, {
+        startDate: d.startDate,
+        weeklyRentCents: Math.round(d.weeklyRentRands * 100),
+        depositCents: Math.round(d.depositRands * 100),
+        rentDueWeekday: d.rentDueWeekday,
+        billingMode: d.billingMode,
+        agreementType: d.agreementType,
+        rtoTotalCents: d.rtoTotalRands !== undefined ? Math.round(d.rtoTotalRands * 100) : null,
+        rtoTermWeeks: d.rtoTermWeeks ?? null,
+        notes: d.notes ?? null,
+        firstRentCents: d.firstRentRands !== undefined ? Math.round(d.firstRentRands * 100) : null,
+      });
+      if (r.ok && r.changes.length > 0) {
+        await recordAudit(
+          { orgId: org.id, action: "assignment.edited", entity: "assignment", entityId: d.assignmentId, driverId: r.driverId, detail: { changes: r.changes } },
+          tx,
+        );
+      }
+      return r;
+    });
+  } catch {
+    return { ok: false, error: "Couldn't save. Try again." };
+  }
+  if (!outcome.ok) return { ok: false, error: outcome.error };
+
+  revalidatePath(`/fleet/${outcome.bikeId}`);
+  revalidatePath(`/drivers/${outcome.driverId}`);
+  revalidatePath("/drivers");
+  revalidatePath("/ledger");
+  revalidatePath("/");
+  return { ok: true };
 }
 
 export async function endAssignment(

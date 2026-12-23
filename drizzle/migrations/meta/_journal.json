@@ -64,6 +64,13 @@
       "when": 1798029298057,
       "tag": "0008_trust_and_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798029762663,
+      "tag": "0009_agreements_expenses_documents",
+      "breakpoints": true
     }
   ]
 }

@@ -7,7 +7,7 @@ export async function getAvailableBikesAndDrivers(orgId: string) {
   const openAssignments = await db
     .select({ bikeId: assignments.bikeId, driverId: assignments.driverId })
     .from(assignments)
-    .where(isNull(assignments.endedAt));
+    .where(and(eq(assignments.orgId, orgId), isNull(assignments.endedAt)));
 
   const takenBikeIds = openAssignments.map((a) => a.bikeId);
   const takenDriverIds = openAssignments.map((a) => a.driverId);
@@ -25,6 +25,7 @@ export async function getAvailableBikesAndDrivers(orgId: string) {
       where: and(
         eq(drivers.orgId, orgId),
         isNull(drivers.deletedAt),
+        isNull(drivers.endedAt),
         takenDriverIds.length > 0 ? notInArray(drivers.id, takenDriverIds) : undefined,
       ),
       orderBy: (fields, { asc }) => [asc(fields.fullName)],

@@ -15,11 +15,10 @@ import {
 import type { WeeklyReportPayload } from "@/lib/email/templates";
 import { getDriverBalances } from "@/lib/queries/money";
 import { getStalledBikes } from "@/lib/queries/today";
+import { distanceInWindow } from "@/lib/telematics/distance";
 
 const TZ = "Africa/Johannesburg";
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
-/** Same ceiling the nightly sync applies (see src/lib/telematics/validate-odometer.ts). */
-const MAX_KM_PER_DAY = 500;
 
 export function addDaysToDate(date: string, days: number): string {
   return new Date(new Date(`${date}T00:00:00Z`).getTime() + days * MS_PER_DAY).toISOString().slice(0, 10);
@@ -86,21 +85,11 @@ export async function getWeeklyReport(orgId: string, weekStart: string): Promise
         )
         .orderBy(asc(odometerReadings.recordedAt));
 
-      let kmFloat = 0;
-      let prev: { km: number; at: Date } | null = before ?? null;
-      for (const r of inWeek) {
-        if (prev && !r.override) {
-          const elapsedMs = r.at.getTime() - prev.at.getTime();
-          const days = Math.max(elapsedMs / MS_PER_DAY, 1);
-          const jump = r.km - prev.km;
-          if (elapsedMs > 0 && jump >= 0 && jump <= MAX_KM_PER_DAY * days) {
-            const insideMs = r.at.getTime() - Math.max(prev.at.getTime(), from.getTime());
-            kmFloat += jump * (insideMs / elapsedMs);
-          }
-        }
-        prev = r;
-      }
-      const km = Math.round(kmFloat);
+      const km = distanceInWindow(
+        before ? { km: before.km, at: before.at } : null,
+        inWeek.map((r) => ({ km: r.km, at: r.at, override: r.override })),
+        from,
+      );
 
       const [rider] = await db
         .select({ name: drivers.fullName })

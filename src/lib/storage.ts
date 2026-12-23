@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 const HANDOVER_BUCKET = "handover-photos";
 const PAYMENT_PROOF_BUCKET = "payment-proofs";
 const DRIVER_PHOTO_BUCKET = "driver-photos";
+const DRIVER_DOCS_BUCKET = "driver-docs";
 
 /**
  * Admin client, service-role key — never imported from client code
@@ -97,6 +98,48 @@ export async function getDriverPhotoUrl(storageKey: string, expiresInSeconds = 3
     .createSignedUrl(storageKey, expiresInSeconds);
   if (error || !data) return null;
   return data.signedUrl;
+}
+
+/** Creates the private documents bucket the first time it is needed (no manual setup step). */
+async function ensureDocsBucket() {
+  const admin = storageAdmin();
+  const { data } = await admin.storage.getBucket(DRIVER_DOCS_BUCKET);
+  if (data) return;
+  const { error } = await admin.storage.createBucket(DRIVER_DOCS_BUCKET, {
+    public: false,
+    fileSizeLimit: "4MB",
+    allowedMimeTypes: ["image/jpeg", "image/png", "image/webp", "application/pdf"],
+  });
+  if (error && !/exists/i.test(error.message)) throw new Error(`Couldn't create the documents bucket: ${error.message}`);
+}
+
+/** A driver's vetting document (ID, proof of address, licence...). Private bucket, one object per upload. */
+export async function uploadDriverDocument(params: {
+  driverId: string;
+  documentId: string;
+  file: Blob;
+  contentType: string;
+  extension: string;
+}): Promise<string> {
+  await ensureDocsBucket();
+  const key = `${params.driverId}/${params.documentId}.${params.extension}`;
+  const { error } = await storageAdmin()
+    .storage.from(DRIVER_DOCS_BUCKET)
+    .upload(key, params.file, { contentType: params.contentType, upsert: false });
+  if (error) throw new Error(`Document upload failed: ${error.message}`);
+  return key;
+}
+
+export async function getDriverDocumentUrls(storageKeys: string[], expiresInSeconds = 300): Promise<Map<string, string | null>> {
+  const result = new Map<string, string | null>();
+  if (storageKeys.length === 0) return result;
+  const { data, error } = await storageAdmin().storage.from(DRIVER_DOCS_BUCKET).createSignedUrls(storageKeys, expiresInSeconds);
+  if (error || !data) {
+    for (const k of storageKeys) result.set(k, null);
+    return result;
+  }
+  for (const row of data) if (row.path) result.set(row.path, row.signedUrl ?? null);
+  return result;
 }
 
 /** Signed URLs for many driver photos in one request; keys with no photo or a failure map to null. */

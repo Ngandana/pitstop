@@ -1,5 +1,5 @@
 import "server-only";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull, not, like, or } from "drizzle-orm";
 import { formatInTimeZone } from "date-fns-tz";
 import { db } from "@/db";
 import { rentCharges } from "@/db/schema";
@@ -37,7 +37,13 @@ export async function generateRentCharges(orgId: string, asOf: string): Promise<
       const [lastCharge] = await db
         .select({ periodEnd: rentCharges.periodEnd })
         .from(rentCharges)
-        .where(eq(rentCharges.assignmentId, assignment.id))
+        .where(
+          and(
+            eq(rentCharges.assignmentId, assignment.id),
+            // Periods replaced by a handover edit are history, not part of the live chain.
+            or(isNull(rentCharges.waiveReason), not(like(rentCharges.waiveReason, "Handover edited%"))),
+          ),
+        )
         .orderBy(desc(rentCharges.periodEnd))
         .limit(1);
 
@@ -46,6 +52,7 @@ export async function generateRentCharges(orgId: string, asOf: string): Promise<
         rentDueWeekday: assignment.rentDueWeekday,
         weeklyRentCents: assignment.weeklyRentCents,
         lastChargePeriodEnd: lastCharge?.periodEnd ?? null,
+        billingMode: assignment.billingMode,
       });
 
       if (next.periodStart > asOf) break; // this period hasn't started yet — stop

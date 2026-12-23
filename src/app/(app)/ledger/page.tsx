@@ -5,6 +5,9 @@ import { getCurrentOrg } from "@/lib/queries/org";
 import { getLedgerForMonth } from "@/lib/queries/money";
 import { formatCents } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { ExpenseForm } from "@/components/ledger/expense-form";
+import { RemoveExpenseButton } from "@/components/ledger/remove-expense-button";
+import { formatDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -38,22 +41,26 @@ export default async function LedgerPage({ searchParams }: PageProps<"/ledger">)
   const { monthKey, start, end, label } = monthBounds(typeof month === "string" ? month : undefined);
 
   const org = await getCurrentOrg();
-  const rows = await getLedgerForMonth(org.id, start, end);
+  const { rows, fleetExpensesCents, expenses } = await getLedgerForMonth(org.id, start, end);
 
   const totals = rows.reduce(
     (acc, r) => ({
       chargedCents: acc.chargedCents + r.chargedCents,
       collectedCents: acc.collectedCents + r.collectedCents,
       maintenanceCents: acc.maintenanceCents + r.maintenanceCents,
+      expensesCents: acc.expensesCents + r.expensesCents,
       netCents: acc.netCents + r.netCents,
     }),
-    { chargedCents: 0, collectedCents: 0, maintenanceCents: 0, netCents: 0 },
+    { chargedCents: 0, collectedCents: 0, maintenanceCents: 0, expensesCents: 0, netCents: 0 },
   );
+  // Fleet-wide costs (e.g. the tracker subscription) come off the total, but belong to no one bike.
+  const netAfterFleetCosts = totals.netCents - fleetExpensesCents;
 
   return (
     <div className="flex flex-col gap-6">
       <header className="flex items-center justify-between gap-4">
         <h1 className="text-hero text-foreground">Ledger</h1>
+        <ExpenseForm bikes={rows.map((r) => ({ id: r.bikeId, registration: r.registration }))} />
       </header>
 
       <div className="flex items-center justify-center gap-3">
@@ -99,6 +106,18 @@ export default async function LedgerPage({ searchParams }: PageProps<"/ledger">)
                     <dt className="text-text-secondary">Maintenance</dt>
                     <dd className="font-medium tabular-nums text-foreground">{formatCents(r.maintenanceCents)}</dd>
                   </div>
+                  <div className="flex items-center justify-between">
+                    <dt className="text-text-secondary">Other expenses</dt>
+                    <dd className="font-medium tabular-nums text-foreground">{formatCents(r.expensesCents)}</dd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <dt className="text-text-secondary">Distance</dt>
+                    <dd className="font-medium tabular-nums text-foreground">{r.kmDriven.toLocaleString("en-ZA")} km</dd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <dt className="text-text-secondary">Cost per km</dt>
+                    <dd className="font-medium tabular-nums text-foreground">{r.costPerKmCents === null ? "n/a" : formatCents(r.costPerKmCents)}</dd>
+                  </div>
                   <div className="flex items-center justify-between border-t border-border pt-1.5">
                     <dt className="font-medium text-foreground">Net</dt>
                     <dd
@@ -117,7 +136,7 @@ export default async function LedgerPage({ searchParams }: PageProps<"/ledger">)
 
           {/* Desktop: real table */}
           <div className="hidden overflow-x-auto rounded-xl border border-border bg-surface-raised md:block">
-            <table className="w-full min-w-[560px] text-left text-sm">
+            <table className="w-full min-w-[760px] text-left text-sm">
               <thead>
                 <tr className="border-b border-border text-xs text-text-secondary">
                   <th scope="col" className="px-4 py-3 font-medium whitespace-nowrap">
@@ -131,6 +150,15 @@ export default async function LedgerPage({ searchParams }: PageProps<"/ledger">)
                   </th>
                   <th scope="col" className="px-4 py-3 text-right font-medium whitespace-nowrap">
                     Maintenance
+                  </th>
+                  <th scope="col" className="px-4 py-3 text-right font-medium whitespace-nowrap">
+                    Expenses
+                  </th>
+                  <th scope="col" className="px-4 py-3 text-right font-medium whitespace-nowrap">
+                    Km
+                  </th>
+                  <th scope="col" className="px-4 py-3 text-right font-medium whitespace-nowrap">
+                    Cost / km
                   </th>
                   <th scope="col" className="px-4 py-3 text-right font-medium whitespace-nowrap">
                     Net
@@ -151,6 +179,15 @@ export default async function LedgerPage({ searchParams }: PageProps<"/ledger">)
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap tabular-nums text-foreground">
                       {formatCents(r.maintenanceCents)}
+                    </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap tabular-nums text-foreground">
+                      {formatCents(r.expensesCents)}
+                    </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap tabular-nums text-foreground">
+                      {r.kmDriven.toLocaleString("en-ZA")}
+                    </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap tabular-nums text-foreground">
+                      {r.costPerKmCents === null ? "n/a" : formatCents(r.costPerKmCents)}
                     </td>
                     <td
                       className={cn(
@@ -175,20 +212,55 @@ export default async function LedgerPage({ searchParams }: PageProps<"/ledger">)
                   <td className="px-4 py-3 text-right whitespace-nowrap tabular-nums text-foreground">
                     {formatCents(totals.maintenanceCents)}
                   </td>
+                  <td className="px-4 py-3 text-right whitespace-nowrap tabular-nums text-foreground">
+                    {formatCents(totals.expensesCents)}
+                  </td>
+                  <td />
+                  <td />
                   <td
                     className={cn(
                       "px-4 py-3 text-right whitespace-nowrap tabular-nums",
-                      totals.netCents < 0 ? "text-danger" : "text-success",
+                      netAfterFleetCosts < 0 ? "text-danger" : "text-success",
                     )}
                   >
-                    {formatCents(totals.netCents)}
+                    {formatCents(netAfterFleetCosts)}
                   </td>
                 </tr>
               </tfoot>
             </table>
           </div>
+          {fleetExpensesCents > 0 ? (
+            <p className="text-sm text-text-secondary">
+              Fleet-wide costs this month ({formatCents(fleetExpensesCents)}) are included in the total net, not in any one bike.
+            </p>
+          ) : null}
         </>
       )}
+
+      <section aria-labelledby="expenses-heading" className="rounded-xl border border-border bg-surface-raised p-5">
+        <h2 id="expenses-heading" className="mb-3 text-sm font-semibold text-foreground">Expenses this month</h2>
+        {expenses.length === 0 ? (
+          <p className="text-sm text-text-secondary">None yet. Add the tracker subscription, tyres, repairs or the delivery box so net and cost per km are real.</p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-border">
+            {expenses.map((e) => (
+              <li key={e.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <div className="min-w-0">
+                  <p className="font-medium text-foreground">{e.category}</p>
+                  <p className="text-xs text-text-secondary">
+                    {formatDate(e.incurredOn)} · {e.registration ?? "Whole fleet"}
+                    {e.note ? ` · ${e.note}` : ""}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1">
+                  <span className="font-medium tabular-nums text-foreground">{formatCents(e.amountCents)}</span>
+                  <RemoveExpenseButton expenseId={e.id} label={`${e.category}, ${formatCents(e.amountCents)}`} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }
