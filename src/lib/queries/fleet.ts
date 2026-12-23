@@ -21,23 +21,30 @@ export async function listBikes(orgId: string): Promise<TodayBike[]> {
     orderBy: (fields, { asc }) => [asc(fields.registration)],
   });
 
-  const nextServiceByBike = await getMostUrgentServiceStatusPerBike(orgId);
+  // Three bulk queries instead of two per bike.
+  const [nextServiceByBike, openRows, latestRows] = await Promise.all([
+    getMostUrgentServiceStatusPerBike(orgId),
+    db
+      .select({ bikeId: assignments.bikeId, driverName: drivers.fullName })
+      .from(assignments)
+      .innerJoin(drivers, eq(drivers.id, assignments.driverId))
+      .where(and(eq(assignments.orgId, orgId), isNull(assignments.endedAt))),
+    db
+      .selectDistinctOn([odometerReadings.bikeId], {
+        bikeId: odometerReadings.bikeId,
+        km: odometerReadings.readingKm,
+        at: odometerReadings.recordedAt,
+      })
+      .from(odometerReadings)
+      .where(eq(odometerReadings.orgId, orgId))
+      .orderBy(odometerReadings.bikeId, desc(odometerReadings.recordedAt)),
+  ]);
+  const driverByBike = new Map(openRows.map((r) => [r.bikeId, r.driverName]));
+  const latestByBike = new Map(latestRows.map((r) => [r.bikeId, r]));
 
-  return Promise.all(
-    bikeRows.map(async (bike) => {
-      const [openAssignment] = await db
-        .select({ driverName: drivers.fullName })
-        .from(assignments)
-        .innerJoin(drivers, eq(drivers.id, assignments.driverId))
-        .where(and(eq(assignments.bikeId, bike.id), isNull(assignments.endedAt)))
-        .limit(1);
-
-      const [latest] = await db
-        .select({ km: odometerReadings.readingKm, at: odometerReadings.recordedAt })
-        .from(odometerReadings)
-        .where(eq(odometerReadings.bikeId, bike.id))
-        .orderBy(desc(odometerReadings.recordedAt))
-        .limit(1);
+  return bikeRows.map((bike) => {
+      const openAssignment = { driverName: driverByBike.get(bike.id) };
+      const latest = latestByBike.get(bike.id);
 
       const nextService = nextServiceByBike.get(bike.id);
 
@@ -54,8 +61,7 @@ export async function listBikes(orgId: string): Promise<TodayBike[]> {
           ? { label: nextService.label, status: nextService.status, kmRemaining: nextService.kmRemaining, remainingText: nextService.remainingText }
           : null,
       };
-    }),
-  );
+  });
 }
 
 export async function getBikeDetail(orgId: string, bikeId: string) {

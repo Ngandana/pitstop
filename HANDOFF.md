@@ -403,3 +403,11 @@ coding agent.
 So: **actually read those docs before writing Next.js code here.** This
 project is on Next 16.3.0, which is past some models' training cutoff, and
 the bundled docs are the authoritative reference for this exact version.
+
+## Review fixes round (Dec 2026)
+
+- Today groups per bike and per driver, one WhatsApp each, with sent/snooze state (`card_states`), close/write-off accounts, audit log.
+- Handover edit, whole-weeks vs pro-rata billing, pay-day-anchored weeks, rent-to-own (payoff line, contract page), expenses and cost per km, driver documents.
+- Tracking (migrations 0010/0011): `bike_positions`, `geofence_visits`; synced after each nightly odometer sync via `sync-position.ts`; "Find it now" button on the bike page. Cartrack calls follow the OpenAPI spec but were NOT tested against the live API. Zone visits only appear after a trip ends. Driver is derived from assignment dates at read time.
+- Offline: `public/sw.js` keeps the last loaded Today page (only "/"), wiped when /login is visited.
+- Muted text colour darkened for contrast; `listBikes` is now bulk.

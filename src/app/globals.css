@@ -120,7 +120,7 @@
   --surface-raised: #ffffff;
   --surface-sunken: #f1efec;
   --text-secondary: #57534e; /* stone-600 — 7.6:1 vs background */
-  --text-muted: #78716c; /* stone-500 — 4.8:1 vs background, decorative use only */
+  --text-muted: #6b645e; /* 5.6:1 on white, still 4.5:1+ on tinted surfaces */
 
   --card: #ffffff;
   --card-foreground: #1c1917;
