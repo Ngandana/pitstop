@@ -1,0 +1,1 @@
+ALTER TABLE "bike_positions" ADD COLUMN "last_odometer_km" integer;

@@ -1,6 +1,6 @@
 import "server-only";
 import { formatCartrackTimestamp } from "./format-timestamp";
-import type { OdometerFetchResult, TelematicsProvider } from "./types";
+import type { GeofenceVisit, OdometerFetchResult, PositionFetchResult, TelematicsProvider } from "./types";
 
 const REQUEST_TIMEOUT_MS = 15_000;
 /**
@@ -49,6 +49,34 @@ type CartrackTripsResponse = {
   data: CartrackTrip[];
 };
 
+/** `GET /vehicles/status` (Vehicle Status tag): latest location, ignition, speed, odometer in km when asked. */
+type CartrackStatusResponse = {
+  data: {
+    registration?: string;
+    event_ts?: string | null;
+    speed?: number | null;
+    ignition?: boolean | null;
+    odometer?: number | null;
+    location?: {
+      updated?: string | null;
+      latitude?: number | null;
+      longitude?: number | null;
+      position_description?: string | null;
+    } | null;
+  }[];
+};
+
+/** `GET /geofences/visits` (Geofences tag). Visits are written after a trip ends, not in real time. */
+type CartrackVisitsResponse = {
+  data: {
+    geofence_id: string;
+    geofence_name: string;
+    registration?: string | null;
+    enter_timestamp: string;
+    exit_timestamp?: string | null;
+  }[];
+};
+
 export class CartrackProvider implements TelematicsProvider {
   readonly name = "cartrack";
 
@@ -87,6 +115,69 @@ export class CartrackProvider implements TelematicsProvider {
       return (await res.json()) as T;
     } finally {
       clearTimeout(timeout);
+    }
+  }
+
+  async fetchPosition(registration: string): Promise<PositionFetchResult> {
+    try {
+      const res = await this.request<CartrackStatusResponse>("/vehicles/status", {
+        "filter[registration]": registration,
+        odometer_in_km: "true",
+      });
+      // The filter is a case-insensitive partial match, so pick the exact registration.
+      const row = (Array.isArray(res.data) ? res.data : []).find(
+        (r) => r.registration?.toUpperCase() === registration.toUpperCase(),
+      );
+      const loc = row?.location;
+      if (!row || typeof loc?.latitude !== "number" || typeof loc?.longitude !== "number") {
+        return { ok: false, error: "Cartrack has no position for this vehicle yet." };
+      }
+      return {
+        ok: true,
+        latitude: loc.latitude,
+        longitude: loc.longitude,
+        description: loc.position_description ?? null,
+        ignition: row.ignition ?? null,
+        speedKmh: row.speed ?? null,
+        odometerKm: typeof row.odometer === "number" ? Math.round(row.odometer) : null,
+        eventAt: parseTimestamp(loc.updated) ?? parseTimestamp(row.event_ts) ?? new Date(),
+      };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  async fetchGeofenceVisits(
+    registration: string,
+    from: Date,
+    to: Date,
+  ): Promise<{ ok: true; visits: GeofenceVisit[] } | { ok: false; error: string }> {
+    try {
+      const visits: GeofenceVisit[] = [];
+      for (let page = 1; page <= 5; page++) {
+        const res = await this.request<CartrackVisitsResponse>("/geofences/visits", {
+          "filter[registration]": registration,
+          "filter[enter_timestamp]": formatCartrackTimestamp(from),
+          "filter[exit_timestamp]": formatCartrackTimestamp(to),
+          page: String(page),
+          limit: "100",
+        });
+        const rows = Array.isArray(res.data) ? res.data : [];
+        for (const v of rows) {
+          const enteredAt = parseTimestamp(v.enter_timestamp);
+          if (!enteredAt || !v.geofence_id) continue;
+          visits.push({
+            geofenceId: v.geofence_id,
+            geofenceName: v.geofence_name,
+            enteredAt,
+            exitedAt: parseTimestamp(v.exit_timestamp ?? null),
+          });
+        }
+        if (rows.length < 100) break;
+      }
+      return { ok: true, visits };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
   }
 

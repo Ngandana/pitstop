@@ -2,6 +2,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { assignments, bikes, cardStates, drivers, plannedServices, serviceTypes } from "@/db/schema";
 import type { bikeStatusEnum } from "@/db/schema";
+import { getRecentTrackingSignals } from "@/lib/queries/tracking";
 import { daysUntil, hasBikeStalled, type OdometerPoint } from "@/lib/action-items";
 import { getServiceStatusesForOrg } from "@/lib/queries/servicing";
 import { getDriverBalances } from "@/lib/queries/money";
@@ -62,6 +63,9 @@ export type BikeCard = CardMeta & {
   services: ServiceLine[];
   planned: PlannedLine[];
   stalledSince: Date | null;
+  /** Tracker evidence from the last few days; shown to the owner only, never put in the driver message. */
+  movedWithoutEngine: { at: Date; meters: number } | null;
+  zoneEntry: { count: number; name: string; at: Date } | null;
   /** Rent-to-own: servicing is the driver's cost and job. */
   driverPaysService: boolean;
 };
@@ -149,7 +153,7 @@ export async function getTodayData(): Promise<TodayData> {
 export async function getTodayDataForOrg(org: { id: string; name: string | null }): Promise<TodayData> {
   const now = new Date();
 
-  const [bikeRows, openAssignments, activeDrivers, readingsByBike, serviceByBike, balances, plans, states] =
+  const [bikeRows, openAssignments, activeDrivers, readingsByBike, serviceByBike, balances, plans, states, signals] =
     await Promise.all([
       db.query.bikes.findMany({
         where: and(eq(bikes.orgId, org.id), isNull(bikes.deletedAt)),
@@ -191,6 +195,7 @@ export async function getTodayDataForOrg(org: { id: string; name: string | null 
           and(eq(plannedServices.orgId, org.id), isNull(plannedServices.doneAt), isNull(plannedServices.cancelledAt)),
         ),
       db.select().from(cardStates).where(eq(cardStates.orgId, org.id)),
+      getRecentTrackingSignals(org.id),
     ]);
 
   const stateByKey = new Map(states.map((s) => [s.cardKey, s]));
@@ -246,7 +251,11 @@ export async function getTodayDataForOrg(org: { id: string; name: string | null 
     const readings = readingsByBike.get(bike.id) ?? [];
     const stalledSince = assignment && readings.length > 0 && hasBikeStalled(readings, now) ? readings[0].at : null;
 
-    if (services.length === 0 && planned.length === 0 && !stalledSince) continue;
+    const moved = assignment ? signals.movedWithoutEngine.get(bike.id) ?? null : null;
+    const zone = assignment ? signals.zoneEntries.get(bike.id) ?? null : null;
+    const zoneEntry = zone ? { count: zone.count, name: zone.latestName, at: zone.latestAt } : null;
+
+    if (services.length === 0 && planned.length === 0 && !stalledSince && !moved && !zoneEntry) continue;
 
     const worst = services[0]?.status;
     let rank = 40;
@@ -254,6 +263,8 @@ export async function getTodayDataForOrg(org: { id: string; name: string | null 
     if (planned.some((p) => p.daysUntil < 0)) rank = Math.min(rank, 12);
     else if (planned.length > 0) rank = Math.min(rank, 35);
     if (stalledSince) rank = Math.min(rank, 25);
+    if (moved) rank = Math.min(rank, 8);
+    if (zoneEntry) rank = Math.min(rank, 14);
 
     cards.push({
       ...meta(`bike:${bike.id}`, rank),
@@ -266,6 +277,8 @@ export async function getTodayDataForOrg(org: { id: string; name: string | null 
       services,
       planned,
       stalledSince,
+      movedWithoutEngine: moved,
+      zoneEntry,
       driverPaysService: assignment?.agreementType === "rent_to_own",
     });
   }

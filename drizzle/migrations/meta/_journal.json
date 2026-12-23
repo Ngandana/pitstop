@@ -71,6 +71,20 @@
       "when": 1798029762663,
       "tag": "0009_agreements_expenses_documents",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798030526053,
+      "tag": "0010_tracking_positions_visits",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798030560021,
+      "tag": "0011_tracking_last_odometer",
+      "breakpoints": true
     }
   ]
 }

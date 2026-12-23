@@ -5,6 +5,8 @@ import { getCurrentOrg } from "@/lib/queries/org";
 import { getDriverDetail } from "@/lib/queries/drivers";
 import { getDriverMoneySummary } from "@/lib/queries/money";
 import { getDriverActivity } from "@/lib/queries/audit";
+import { getZoneVisitsForDriver } from "@/lib/queries/tracking";
+import { ZoneEntries } from "@/components/fleet/zone-entries";
 import { CloseAccountForm } from "@/components/drivers/close-account-form";
 import { ActivityLog } from "@/components/drivers/activity-log";
 import { DriverDocuments } from "@/components/drivers/driver-documents";
@@ -32,10 +34,11 @@ export default async function DriverDetailPage({ params }: PageProps<"/drivers/[
   if (!detail) notFound();
 
   const { driver, openAssignment, assignments } = detail;
-  const [money, activity, documents] = await Promise.all([
+  const [money, activity, documents, zoneVisits] = await Promise.all([
     getDriverMoneySummary(id),
     getDriverActivity(org.id, id),
     getDriverDocuments(org.id, id),
+    getZoneVisitsForDriver(org.id, id),
   ]);
   const photoUrl = driver.photoStorageKey ? await getDriverPhotoUrl(driver.photoStorageKey) : null;
 
@@ -212,6 +215,7 @@ export default async function DriverDetailPage({ params }: PageProps<"/drivers/[
 
       <DriverDocuments driverId={driver.id} documents={documents} />
 
+      <ZoneEntries visits={zoneVisits} showDriver={false} showBike />
       <ActivityLog rows={activity} />
 
       <section className="rounded-xl border border-border bg-surface-raised p-5">

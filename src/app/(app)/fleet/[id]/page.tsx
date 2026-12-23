@@ -14,6 +14,10 @@ import { LogServiceForm } from "@/components/fleet/log-service-form";
 import { EndAssignmentForm } from "@/components/assignments/end-assignment-form";
 import { EditAssignmentForm } from "@/components/assignments/edit-assignment-form";
 import { PayoffLine } from "@/components/assignments/payoff-line";
+import { LastSeen } from "@/components/fleet/last-seen";
+import { ZoneEntries } from "@/components/fleet/zone-entries";
+import { getBikePosition, getZoneVisitsForBike } from "@/lib/queries/tracking";
+import { orgUsesPlatformCartrack } from "@/lib/queries/ownership";
 import { getRentToOwnPayoff } from "@/lib/queries/payoff";
 import { formatCents, formatDate, formatDateTime, formatKm } from "@/lib/format";
 
@@ -37,7 +41,12 @@ export default async function BikeDetailPage({ params }: PageProps<"/fleet/[id]"
     latestOdometerKm,
     lastSyncAttempt,
   } = detail;
-  const payoff = openAssignment ? await getRentToOwnPayoff(org.id, openAssignment) : null;
+  const [payoff, position, zoneVisits, canTrack] = await Promise.all([
+    openAssignment ? getRentToOwnPayoff(org.id, openAssignment) : Promise.resolve(null),
+    getBikePosition(org.id, bike.id),
+    getZoneVisitsForBike(org.id, bike.id),
+    bike.cartrackVehicleId ? orgUsesPlatformCartrack(org.id) : Promise.resolve(false),
+  ]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -186,6 +195,29 @@ export default async function BikeDetailPage({ params }: PageProps<"/fleet/[id]"
               </div>
             ) : null}
 
+            <div className="mb-4">
+              <LastSeen
+                bikeId={bike.id}
+                canRefresh={canTrack}
+                position={
+                  position
+                    ? {
+                        latitude: position.latitude,
+                        longitude: position.longitude,
+                        description: position.description,
+                        ignition: position.ignition,
+                        whenText: formatDate(position.eventAt, "HH:mm, d MMM"),
+                      }
+                    : null
+                }
+              />
+              {position?.movedWithoutEngineAt ? (
+                <p className="mt-2 rounded-lg border border-danger/30 bg-danger-surface px-3 py-2 text-sm text-foreground">
+                  Moved about {(position.movedWithoutEngineMeters! / 1000).toFixed(1)} km with the engine off, noticed {formatDate(position.movedWithoutEngineAt, "d MMM, HH:mm")}. Check where it is and who has it.
+                </p>
+              ) : null}
+            </div>
+
             <MileageChart readings={recentReadings.map((r) => ({ km: r.readingKm, at: r.recordedAt }))} />
 
             <div className="mt-4 border-t border-border pt-4">
@@ -222,6 +254,8 @@ export default async function BikeDetailPage({ params }: PageProps<"/fleet/[id]"
               </ul>
             ) : null}
           </section>
+
+          {bike.cartrackVehicleId ? <ZoneEntries visits={zoneVisits} /> : null}
 
           {/* Service history */}
           <section className="rounded-xl border border-border bg-surface-raised p-5">

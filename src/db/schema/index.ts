@@ -12,3 +12,4 @@ export * from "./telematics";
 export * from "./invites";
 export * from "./operations";
 export * from "./records";
+export * from "./tracking";

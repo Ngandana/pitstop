@@ -42,7 +42,7 @@ const SERVICE_SEVERITY = { overdue: "danger", due: "due", warning: "warning" } a
 function BikeCardView({ card, now, snoozed }: { card: BikeCard; now: Date; snoozed: boolean }) {
   const worst = card.services[0]?.status;
   const severity =
-    worst ? SERVICE_SEVERITY[worst] : card.planned.some((p) => p.daysUntil < 0) ? "danger" : card.stalledSince ? "warning" : "warning";
+    worst ? SERVICE_SEVERITY[worst] : card.movedWithoutEngine ? "danger" : card.planned.some((p) => p.daysUntil < 0) ? "danger" : card.stalledSince ? "warning" : "warning";
 
   const message =
     card.phoneE164 && card.driverName
@@ -87,6 +87,21 @@ function BikeCardView({ card, now, snoozed }: { card: BikeCard; now: Date; snooz
               {p.note ? <span className="text-xs text-text-secondary">· {p.note}</span> : null}
             </li>
           ))}
+          {card.movedWithoutEngine ? (
+            <li className="flex flex-wrap items-center gap-2 text-sm text-foreground">
+              <AlertTriangle className="size-4 text-danger" aria-hidden="true" />
+              <Chip severity="danger">Moved, engine off</Chip>
+              About {(card.movedWithoutEngine.meters / 1000).toFixed(1)} km on {formatDate(card.movedWithoutEngine.at, "d MMM, HH:mm")}
+            </li>
+          ) : null}
+          {card.zoneEntry ? (
+            <li className="flex flex-wrap items-center gap-2 text-sm text-foreground">
+              <AlertTriangle className="size-4 text-warning" aria-hidden="true" />
+              <Chip severity="warning">Zone entry</Chip>
+              {card.zoneEntry.name}
+              {card.zoneEntry.count > 1 ? ` (${card.zoneEntry.count} times)` : ""}, last {formatDate(card.zoneEntry.at, "d MMM, HH:mm")}
+            </li>
+          ) : null}
           {card.stalledSince ? (
             <li className="flex flex-wrap items-center gap-2 text-sm text-foreground">
               <AlertTriangle className="size-4 text-warning" aria-hidden="true" />

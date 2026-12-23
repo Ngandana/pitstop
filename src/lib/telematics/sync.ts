@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { bikes, odometerReadings, organisations, reminders, telematicsSyncLog, users } from "@/db/schema";
 import { validateOdometerReading } from "./validate-odometer";
 import type { TelematicsProvider } from "./types";
+import { syncBikePositionAndVisits } from "./sync-position";
 
 export type SyncOutcome = {
   bikeId: string;
@@ -135,6 +136,12 @@ export async function syncAllBikes(
   for (const bike of bikeRows) {
     if (!bike.cartrackVehicleId) continue;
     results.push(await syncBikeOdometer({ bike, provider }));
+    try {
+      await syncBikePositionAndVisits({ bike, provider });
+    } catch (error) {
+      // Position and zone history are extras: never let them break the mileage sync.
+      console.error(`Position/zone sync error for ${bike.registration}:`, error);
+    }
   }
   return results;
 }
