@@ -1,3 +1,19 @@
+# RideStack (formerly Pitstop) — read this first (updated 2026-12-23)
+
+The product is now called **RideStack**. Since the notes below were written it gained:
+- **PWA** (installable on phones: `manifest.ts`, `public/sw.js`, icons from `scripts/make-icons.mjs`).
+- **Multi-owner, invite-only**: every table has `org_id`; `getCurrentOrg()` scopes all queries; admin = `OWNER_EMAIL`, invites managed at `/admin`. RLS is enabled on all tables (no policies; the app role bypasses it).
+- **Flexible money**: first-week rent editable, deposits (`payments.kind`), past payments, write-off, "Adjust" (waive to an agreed amount), real return date on ending a handover, backdated handovers.
+- **Phones**: any country, normalised to E.164 (`src/lib/phone.ts`, libphonenumber-js).
+- **Servicing**: planned future services with reminders; estimated last-service date.
+- **Weekly report** (Tue-Mon) at `/reports` and emailed on Tuesdays (needs a Resend key).
+- Next.js 16.5.3; tests run (`npm test`, 68 passing). Migrations: `npm run db:migrate` (needs a Session-pooler `DATABASE_URL` in `.env.local`; Vercel uses the Transaction pooler, port 6543).
+- Known gaps: no "edit handover" screen, no handover photos after saving, no error monitoring.
+
+The older Pitstop notes follow.
+
+---
+
 # Pitstop — session handoff
 
 Written 2026-08-22, updated 2026-08-28 (deploy session) and 2026-09-15
