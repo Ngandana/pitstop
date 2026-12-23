@@ -1,11 +1,12 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { assignments, bikes, payments, rentCharges, services } from "@/db/schema";
-import { calculateArrears, calculateBalance, type ChargeLike } from "@/lib/money/balance";
+import { calculateArrears, calculateBalance, calculateWeeksBehind, type ChargeLike } from "@/lib/money/balance";
 
 export type DriverMoneySummary = {
   balanceCents: number;
   daysInArrears: number;
+  weeksBehind: number;
   charges: (ChargeLike & { id: string; assignmentId: string; waiveReason: string | null })[];
   /** Deposit payments (not part of the rent balance), non-voided. */
   depositReceivedCents: number;
@@ -64,21 +65,81 @@ export async function getDriverMoneySummary(driverId: string): Promise<DriverMon
   const asOf = new Date().toISOString().slice(0, 10);
   const { daysInArrears } = calculateArrears({ charges: chargeRows, totalPaidCents, asOf });
 
-  return { balanceCents, daysInArrears, depositReceivedCents, charges: chargeRows, payments: paymentRows };
+  const weeksBehind = calculateWeeksBehind({ charges: chargeRows, totalPaidCents, asOf });
+  return { balanceCents, daysInArrears, weeksBehind, depositReceivedCents, charges: chargeRows, payments: paymentRows };
 }
 
-export type DriverBalanceInfo = { balanceCents: number; daysInArrears: number };
+export type DriverBalanceInfo = {
+  balanceCents: number;
+  daysInArrears: number;
+  /** Fully elapsed rent periods still unpaid — two or more is the repossession trigger. */
+  weeksBehind: number;
+  /** Deposit agreed on open assignments minus deposit received, once a rent period has ended. 0 if none is outstanding. */
+  depositOutstandingCents: number;
+};
 
-/** Bulk version for /drivers list — same small-fleet per-driver loop pattern used elsewhere. */
+/**
+ * Balances for every driver in the org, from two bulk queries (no per-driver
+ * loop). Same rules as getDriverMoneySummary: non-voided rent payments only,
+ * waived amounts excluded.
+ */
 export async function getDriverBalances(orgId: string): Promise<Map<string, DriverBalanceInfo>> {
-  const driverRows = await db.query.drivers.findMany({
-    where: (d, { and, eq, isNull }) => and(eq(d.orgId, orgId), isNull(d.deletedAt)),
-  });
+  const [driverRows, chargeRows, paymentRows, openAssignments] = await Promise.all([
+    db.query.drivers.findMany({
+      where: (d, { and, eq, isNull }) => and(eq(d.orgId, orgId), isNull(d.deletedAt)),
+      columns: { id: true },
+    }),
+    db
+      .select({
+        driverId: rentCharges.driverId,
+        assignmentId: rentCharges.assignmentId,
+        periodStart: rentCharges.periodStart,
+        periodEnd: rentCharges.periodEnd,
+        amountCents: rentCharges.amountCents,
+        waivedCents: rentCharges.waivedCents,
+      })
+      .from(rentCharges)
+      .where(eq(rentCharges.orgId, orgId)),
+    db
+      .select({
+        driverId: payments.driverId,
+        assignmentId: payments.assignmentId,
+        amountCents: payments.amountCents,
+        kind: payments.kind,
+      })
+      .from(payments)
+      .where(and(eq(payments.orgId, orgId), isNull(payments.voidedAt))),
+    db
+      .select({ id: assignments.id, driverId: assignments.driverId, depositCents: assignments.depositCents })
+      .from(assignments)
+      .where(and(eq(assignments.orgId, orgId), isNull(assignments.endedAt))),
+  ]);
 
+  const today = new Date().toISOString().slice(0, 10);
   const result = new Map<string, DriverBalanceInfo>();
-  for (const driver of driverRows) {
-    const { balanceCents, daysInArrears } = await getDriverMoneySummary(driver.id);
-    result.set(driver.id, { balanceCents, daysInArrears });
+
+  for (const { id } of driverRows) {
+    const charges = chargeRows.filter((c) => c.driverId === id);
+    const driverPayments = paymentRows.filter((p) => p.driverId === id);
+    const rentPaid = driverPayments.filter((p) => p.kind === "rent");
+    const totalPaidCents = rentPaid.reduce((s, p) => s + p.amountCents, 0);
+
+    let depositOutstandingCents = 0;
+    for (const a of openAssignments.filter((x) => x.driverId === id)) {
+      const periodHasEnded = charges.some((c) => c.assignmentId === a.id && c.periodEnd < today);
+      if (!periodHasEnded) continue;
+      const received = driverPayments
+        .filter((p) => p.kind === "deposit" && p.assignmentId === a.id)
+        .reduce((s, p) => s + p.amountCents, 0);
+      depositOutstandingCents += Math.max(a.depositCents - received, 0);
+    }
+
+    result.set(id, {
+      balanceCents: calculateBalance(charges, rentPaid),
+      daysInArrears: calculateArrears({ charges, totalPaidCents, asOf: today }).daysInArrears,
+      weeksBehind: calculateWeeksBehind({ charges, totalPaidCents, asOf: today }),
+      depositOutstandingCents,
+    });
   }
   return result;
 }

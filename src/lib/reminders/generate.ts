@@ -119,6 +119,7 @@ async function generateRemindersForOrg(
       registration: s.registration,
       serviceLabel: s.label,
       kmRemaining: s.kmRemaining,
+      remaining: s.remainingText,
     };
 
     if (s.status === "warning") {

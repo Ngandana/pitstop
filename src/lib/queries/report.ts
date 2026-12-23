@@ -164,7 +164,7 @@ export async function getWeeklyReport(orgId: string, weekStart: string): Promise
   ]);
 
   const driverRows = await db.query.drivers.findMany({
-    where: and(eq(drivers.orgId, orgId), isNull(drivers.deletedAt)),
+    where: and(eq(drivers.orgId, orgId), isNull(drivers.deletedAt), isNull(drivers.endedAt)),
   });
 
   return {

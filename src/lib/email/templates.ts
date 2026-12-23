@@ -9,9 +9,9 @@ export type ReminderPayloadMap = {
   weekly_rent_summary: {
     drivers: { name: string; balanceCents: number; daysInArrears: number }[];
   };
-  service_warning: { bikeId: string; registration: string; serviceLabel: string; kmRemaining: number | null };
-  service_due: { bikeId: string; registration: string; serviceLabel: string; kmRemaining: number | null };
-  service_overdue: { bikeId: string; registration: string; serviceLabel: string; kmRemaining: number | null };
+  service_warning: { bikeId: string; registration: string; serviceLabel: string; kmRemaining: number | null; remaining?: string | null };
+  service_due: { bikeId: string; registration: string; serviceLabel: string; kmRemaining: number | null; remaining?: string | null };
+  service_overdue: { bikeId: string; registration: string; serviceLabel: string; kmRemaining: number | null; remaining?: string | null };
   licence_expiring: { driverId: string; driverName: string; daysUntil: number; expiresOn: string };
   bike_not_moved: { bikeId: string; registration: string; lastReadingAt: string };
   cartrack_sync_failed: { bikeId: string; registration: string };
@@ -97,8 +97,10 @@ export function renderReminderEmail<T extends ReminderTemplate>(
     case "service_overdue": {
       const p = payload as ReminderPayloadMap["service_due"];
       const statusLabel = template === "service_warning" ? "coming up" : template === "service_due" ? "due now" : "overdue";
-      const kmLabel =
-        p.kmRemaining === null
+      const over = p.remaining ? /over$/.test(p.remaining) : (p.kmRemaining ?? 0) < 0;
+      const kmLabel = p.remaining
+        ? `<p style="color:${over ? "#b91c1c" : "#57534e"};font-size:14px;">${p.remaining}</p>`
+        : p.kmRemaining === null
           ? ""
           : p.kmRemaining >= 0
             ? `<p style="color:#57534e;font-size:14px;">${formatKm(p.kmRemaining)} left</p>`

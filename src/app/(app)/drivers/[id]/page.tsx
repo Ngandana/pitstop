@@ -4,6 +4,9 @@ import { ChevronLeft, Pencil, IdCard, Phone, Bike as BikeIcon } from "lucide-rea
 import { getCurrentOrg } from "@/lib/queries/org";
 import { getDriverDetail } from "@/lib/queries/drivers";
 import { getDriverMoneySummary } from "@/lib/queries/money";
+import { getDriverActivity } from "@/lib/queries/audit";
+import { CloseAccountForm } from "@/components/drivers/close-account-form";
+import { ActivityLog } from "@/components/drivers/activity-log";
 import { getDriverPhotoUrl, getPaymentProofUrl } from "@/lib/storage";
 import { EndAssignmentForm } from "@/components/assignments/end-assignment-form";
 import { PaymentForm } from "@/components/drivers/payment-form";
@@ -24,7 +27,7 @@ export default async function DriverDetailPage({ params }: PageProps<"/drivers/[
   if (!detail) notFound();
 
   const { driver, openAssignment, assignments } = detail;
-  const money = await getDriverMoneySummary(id);
+  const [money, activity] = await Promise.all([getDriverMoneySummary(id), getDriverActivity(org.id, id)]);
   const photoUrl = driver.photoStorageKey ? await getDriverPhotoUrl(driver.photoStorageKey) : null;
 
   const paymentsWithProof = await Promise.all(
@@ -68,6 +71,25 @@ export default async function DriverDetailPage({ params }: PageProps<"/drivers/[
         </div>
       </div>
 
+      {driver.closedKind ? (
+        <div className="rounded-lg border border-border bg-surface-sunken p-3 text-sm">
+          <p className="font-medium text-foreground">
+            {driver.closedKind === "written_off" ? "Account closed: written off" : "Account closed: settled"}
+            {driver.endedAt ? ` on ${formatDate(driver.endedAt)}` : ""}
+          </p>
+          {driver.closedNote ? <p className="mt-0.5 text-text-secondary">{driver.closedNote}</p> : null}
+          <p className="mt-0.5 text-xs text-text-secondary">
+            They no longer appear on Today or in the weekly report. All history is kept.
+          </p>
+        </div>
+      ) : null}
+
+      {!driver.closedKind && money.weeksBehind >= 2 ? (
+        <div role="alert" className="rounded-lg border border-danger/30 bg-danger-surface p-3 text-sm font-medium text-foreground">
+          {money.weeksBehind} weeks of rent unpaid. This is past the two-weeks-behind limit.
+        </div>
+      ) : null}
+
       <div className="flex flex-wrap gap-4 text-sm text-text-secondary">
         <span className="inline-flex items-center gap-1.5">
           <Phone className="size-4" aria-hidden="true" />
@@ -102,6 +124,12 @@ export default async function DriverDetailPage({ params }: PageProps<"/drivers/[
           />
           <PastPaymentsForm driverId={driver.id} assignments={paymentAssignments} />
           <SettleBalanceForm driverId={driver.id} balanceCents={money.balanceCents} />
+          <CloseAccountForm
+            driverId={driver.id}
+            balanceCents={money.balanceCents}
+            hasBike={!!openAssignment}
+            closedKind={driver.closedKind}
+          />
         </div>
       </div>
 
@@ -148,6 +176,8 @@ export default async function DriverDetailPage({ params }: PageProps<"/drivers/[
       </section>
 
       <DriverMoneySection driverId={driver.id} charges={money.charges} paymentsList={paymentsWithProof} />
+
+      <ActivityLog rows={activity} />
 
       <section className="rounded-xl border border-border bg-surface-raised p-5">
         <h2 className="mb-3 text-sm font-semibold text-foreground">Assignment history</h2>

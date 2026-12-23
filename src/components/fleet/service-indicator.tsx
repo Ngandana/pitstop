@@ -1,6 +1,5 @@
 import { Wrench } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatKm } from "@/lib/format";
 import type { ServiceStatus } from "@/lib/servicing/due-calc";
 
 const STATUS_STYLES: Record<ServiceStatus, string> = {
@@ -17,7 +16,7 @@ const STATUS_LABEL: Record<ServiceStatus, string> = {
   overdue: "Overdue",
 };
 
-export type NextService = { label: string; status: ServiceStatus; kmRemaining: number | null };
+export type NextService = { label: string; status: ServiceStatus; kmRemaining: number | null; remainingText: string | null };
 
 /** Status is always paired with an icon and text label — never colour alone (§6). */
 export function ServiceIndicator({ nextService }: { nextService: NextService | null }) {
@@ -25,13 +24,8 @@ export function ServiceIndicator({ nextService }: { nextService: NextService | n
     return <span className="text-xs text-text-muted">No schedule</span>;
   }
 
-  const { status, kmRemaining } = nextService;
-  const kmLabel =
-    kmRemaining === null
-      ? ""
-      : kmRemaining >= 0
-        ? ` · ${formatKm(kmRemaining)} left`
-        : ` · ${formatKm(Math.abs(kmRemaining))} over`;
+  const { status, remainingText } = nextService;
+  const kmLabel = remainingText ? ` · ${remainingText}` : "";
 
   return (
     <div className="flex items-center gap-1.5">

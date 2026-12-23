@@ -12,6 +12,13 @@ export const drivers = pgTable("drivers", {
   licenceExpiresOn: date("licence_expires_on"),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
   endedAt: timestamp("ended_at", { withTimezone: true }),
+  /**
+   * How an account was closed: "closed" (settled / left on good terms) or
+   * "written_off" (money left unpaid and given up on). Set together with
+   * `ended_at`; both stay null for a live driver. History is kept.
+   */
+  closedKind: text("closed_kind"),
+  closedNote: text("closed_note"),
   /** When the driver consented to Cartrack location/mileage tracking. */
   trackingConsentAt: timestamp("tracking_consent_at", { withTimezone: true }),
   trackingConsentVersion: text("tracking_consent_version"),

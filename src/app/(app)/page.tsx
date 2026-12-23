@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { CircleCheck } from "lucide-react";
 import { getTodayData } from "@/lib/queries/today";
-import { ActionItemCard } from "@/components/today/action-item-card";
+import { TodayCardView } from "@/components/today/today-card";
 import { FleetOverview } from "@/components/today/fleet-overview";
 import { formatDate } from "@/lib/format";
 
@@ -10,7 +10,7 @@ import { formatDate } from "@/lib/format";
 export const dynamic = "force-dynamic";
 
 export default async function TodayPage() {
-  const { bikes, actionItems } = await getTodayData();
+  const { bikes, cards, snoozed } = await getTodayData();
 
   return (
     <div className="flex flex-col gap-8">
@@ -27,7 +27,7 @@ export default async function TodayPage() {
           Needs your attention
         </h2>
 
-        {actionItems.length === 0 ? (
+        {cards.length === 0 ? (
           <div className="flex items-center gap-3 rounded-xl border border-success/30 bg-success-surface p-4">
             <CircleCheck className="size-5 shrink-0 text-success" aria-hidden="true" />
             <p className="text-sm font-medium text-foreground">
@@ -36,22 +36,25 @@ export default async function TodayPage() {
           </div>
         ) : (
           <ul className="flex flex-col gap-2">
-            {actionItems.map((item) => {
-              const key =
-                item.kind === "licence_expiring"
-                  ? `licence-${item.driverId}`
-                  : item.kind === "service"
-                    ? `service-${item.scheduleId}`
-                    : item.kind === "arrears"
-                      ? `arrears-${item.driverId}`
-                      : item.kind === "planned_service"
-                        ? `planned-${item.plannedId}`
-                        : `stalled-${item.bikeId}`;
-              return <ActionItemCard key={key} item={item} />;
-            })}
+            {cards.map((card) => (
+              <TodayCardView key={card.cardKey} card={card} />
+            ))}
           </ul>
         )}
       </section>
+
+      {snoozed.length > 0 ? (
+        <details className="rounded-xl border border-border bg-surface-raised p-4">
+          <summary className="cursor-pointer text-sm font-semibold text-foreground">
+            Snoozed ({snoozed.length})
+          </summary>
+          <ul className="mt-3 flex flex-col gap-2">
+            {snoozed.map((card) => (
+              <TodayCardView key={card.cardKey} card={card} snoozed />
+            ))}
+          </ul>
+        </details>
+      ) : null}
 
       <section aria-labelledby="fleet-heading">
         <h2 id="fleet-heading" className="mb-3 text-sm font-semibold text-foreground">

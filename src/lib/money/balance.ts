@@ -15,6 +15,32 @@ export function calculateBalance(charges: ChargeLike[], payments: PaymentLike[])
   return totalCharged - totalPaid;
 }
 
+/**
+ * "Weeks behind": how many rent periods have fully ended and are still not
+ * covered by payments (oldest payments applied to oldest charges first).
+ * The current, in-progress week doesn't count: rent for it isn't late yet.
+ * Two or more is the repossession trigger in the rent agreement.
+ */
+export function calculateWeeksBehind(params: {
+  charges: ChargeLike[];
+  totalPaidCents: number;
+  asOf: string;
+}): number {
+  const sorted = [...params.charges].sort((a, b) => a.periodStart.localeCompare(b.periodStart));
+  let remaining = params.totalPaidCents;
+  let behind = 0;
+  for (const charge of sorted) {
+    const net = charge.amountCents - charge.waivedCents;
+    if (remaining >= net) {
+      remaining -= net;
+    } else {
+      remaining = 0;
+      if (charge.periodEnd < params.asOf) behind += 1;
+    }
+  }
+  return behind;
+}
+
 export type ArrearsResult = { daysInArrears: number; oldestUnpaidChargeEnd: string | null };
 
 /**

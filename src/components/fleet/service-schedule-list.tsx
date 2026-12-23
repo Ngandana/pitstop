@@ -21,12 +21,7 @@ export function ServiceScheduleList({ schedules }: { schedules: ServiceScheduleS
       {schedules.map((s) => {
         const { icon: Icon, text, bar, label } = STATUS_CONFIG[s.status];
         const widthPct = Math.min(Math.max(s.progress, 0), 1) * 100;
-        const kmLabel =
-          s.kmRemaining === null
-            ? "no odometer reading yet"
-            : s.kmRemaining >= 0
-              ? `${formatKm(s.kmRemaining)} left`
-              : `${formatKm(Math.abs(s.kmRemaining))} overdue`;
+        const kmLabel = s.remainingText ?? "no odometer reading yet";
 
         return (
           <li key={s.scheduleId} className="py-3">

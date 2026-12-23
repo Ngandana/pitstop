@@ -2,7 +2,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { assignments, bikes, drivers } from "@/db/schema";
 import { getDriverBalances } from "@/lib/queries/money";
-import { getDriverPhotoUrl } from "@/lib/storage";
+import { getDriverPhotoUrls } from "@/lib/storage";
 
 export type DriverListRow = {
   id: string;
@@ -12,40 +12,43 @@ export type DriverListRow = {
   bikeRegistration: string | null;
   balanceCents: number;
   daysInArrears: number;
+  weeksBehind: number;
   photoUrl: string | null;
+  /** "closed" | "written_off" once the account has been closed; null for a live driver. */
+  closedKind: string | null;
 };
 
 export async function listDrivers(orgId: string): Promise<DriverListRow[]> {
-  const driverRows = await db.query.drivers.findMany({
-    where: and(eq(drivers.orgId, orgId), isNull(drivers.deletedAt)),
-    orderBy: (fields, { asc }) => [asc(fields.fullName)],
-  });
-
-  const balances = await getDriverBalances(orgId);
-
-  return Promise.all(
-    driverRows.map(async (driver) => {
-      const [openAssignment] = await db
-        .select({ registration: bikes.registration })
-        .from(assignments)
-        .innerJoin(bikes, eq(bikes.id, assignments.bikeId))
-        .where(and(eq(assignments.driverId, driver.id), isNull(assignments.endedAt)))
-        .limit(1);
-
-      const balance = balances.get(driver.id);
-
-      return {
-        id: driver.id,
-        fullName: driver.fullName,
-        phoneE164: driver.phoneE164,
-        licenceExpiresOn: driver.licenceExpiresOn,
-        bikeRegistration: openAssignment?.registration ?? null,
-        balanceCents: balance?.balanceCents ?? 0,
-        daysInArrears: balance?.daysInArrears ?? 0,
-        photoUrl: driver.photoStorageKey ? await getDriverPhotoUrl(driver.photoStorageKey) : null,
-      };
+  const [driverRows, balances, openRows] = await Promise.all([
+    db.query.drivers.findMany({
+      where: and(eq(drivers.orgId, orgId), isNull(drivers.deletedAt)),
+      orderBy: (fields, { asc }) => [asc(fields.fullName)],
     }),
-  );
+    getDriverBalances(orgId),
+    db
+      .select({ driverId: assignments.driverId, registration: bikes.registration })
+      .from(assignments)
+      .innerJoin(bikes, eq(bikes.id, assignments.bikeId))
+      .where(and(eq(assignments.orgId, orgId), isNull(assignments.endedAt))),
+  ]);
+  const bikeByDriver = new Map(openRows.map((r) => [r.driverId, r.registration]));
+  const photoUrls = await getDriverPhotoUrls(driverRows.flatMap((d) => (d.photoStorageKey ? [d.photoStorageKey] : [])));
+
+  return driverRows.map((driver) => {
+    const balance = balances.get(driver.id);
+    return {
+      id: driver.id,
+      fullName: driver.fullName,
+      phoneE164: driver.phoneE164,
+      licenceExpiresOn: driver.licenceExpiresOn,
+      bikeRegistration: bikeByDriver.get(driver.id) ?? null,
+      balanceCents: balance?.balanceCents ?? 0,
+      daysInArrears: balance?.daysInArrears ?? 0,
+      weeksBehind: balance?.weeksBehind ?? 0,
+      photoUrl: driver.photoStorageKey ? (photoUrls.get(driver.photoStorageKey) ?? null) : null,
+      closedKind: driver.closedKind,
+    };
+  });
 }
 
 export async function getDriverDetail(orgId: string, driverId: string) {

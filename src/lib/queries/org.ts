@@ -32,6 +32,16 @@ export const getCurrentOrg = cache(async () => {
   return org;
 });
 
+/** The signed-in person (id + email) — used to stamp the audit log. */
+export const getCurrentMember = cache(async () => {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error("Not signed in.");
+  return { id: user.id, email: user.email ?? null };
+});
+
 /** Platform admin = OWNER_EMAIL. Can manage the invite list. */
 export function isPlatformAdmin(email: string | null | undefined) {
   const admin = process.env.OWNER_EMAIL?.trim().toLowerCase();

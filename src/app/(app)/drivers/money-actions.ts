@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { assignments, drivers, payments, rentCharges } from "@/db/schema";
 import {
@@ -12,50 +12,14 @@ import {
   waiveRentChargeSchema,
 } from "@/lib/validation/money";
 import { formatInTimeZone } from "date-fns-tz";
-import { unpaidPerCharge } from "@/lib/money/adjustments";
+import { writeOffUnpaidRent } from "@/lib/money/write-off";
+import { recordAudit } from "@/lib/audit";
 import { getCurrentOrg } from "@/lib/queries/org";
 import { uploadPaymentProof } from "@/lib/storage";
 import type { FormResult } from "@/app/(app)/fleet/actions";
 
 function todaySASTString(): string {
   return formatInTimeZone(new Date(), "Africa/Johannesburg", "yyyy-MM-dd");
-}
-
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
-/**
- * Waives whatever is still unpaid on a driver's rent charges, oldest paid first,
- * so the balance lands on zero without touching a single payment or charge amount.
- * The owner decides when to use it; nothing calls this automatically.
- */
-async function writeOffUnpaidRent(tx: Tx, orgId: string, driverId: string, reason: string) {
-  const [chargeRows, paymentRows] = await Promise.all([
-    tx.select().from(rentCharges).where(and(eq(rentCharges.driverId, driverId), eq(rentCharges.orgId, orgId))),
-    tx
-      .select({ amountCents: payments.amountCents })
-      .from(payments)
-      .where(
-        and(
-          eq(payments.driverId, driverId),
-          eq(payments.orgId, orgId),
-          eq(payments.kind, "rent"),
-          isNull(payments.voidedAt),
-        ),
-      ),
-  ]);
-  const totalPaid = paymentRows.reduce((s, p) => s + p.amountCents, 0);
-  const unpaid = unpaidPerCharge(chargeRows, totalPaid);
-  for (const u of unpaid) {
-    const charge = chargeRows.find((c) => c.id === u.id)!;
-    await tx
-      .update(rentCharges)
-      .set({
-        waivedCents: charge.waivedCents + u.unpaidCents,
-        waiveReason: charge.waiveReason ? `${charge.waiveReason}; ${reason}` : reason,
-      })
-      .where(and(eq(rentCharges.id, u.id), eq(rentCharges.orgId, orgId)));
-  }
-  return unpaid.reduce((s, u) => s + u.unpaidCents, 0);
 }
 
 function centsFromRands(rands: number): number {
@@ -122,8 +86,23 @@ export async function recordPayment(formData: FormData): Promise<FormResult> {
         paidAt: new Date(`${data.paidAt}T12:00:00Z`),
         proofStorageKey,
       });
+      await recordAudit(
+        {
+          orgId: org.id,
+          action: "payment.recorded",
+          entity: "payment",
+          entityId: paymentId,
+          driverId: data.driverId,
+          detail: { amountCents: centsFromRands(data.amountRands), kind: data.kind, method: data.method, paidAt: data.paidAt },
+        },
+        tx,
+      );
       if (data.kind === "rent" && data.shortfall === "writeoff") {
-        await writeOffUnpaidRent(tx, org.id, data.driverId, "Agreed with driver: rest written off");
+        const waived = await writeOffUnpaidRent(tx, org.id, data.driverId, "Agreed with driver: rest written off");
+        await recordAudit(
+          { orgId: org.id, action: "balance.written_off", entity: "driver", entityId: data.driverId, driverId: data.driverId, detail: { waivedCents: waived, reason: "Agreed with driver: rest written off" } },
+          tx,
+        );
       }
     });
   } catch {
@@ -133,6 +112,7 @@ export async function recordPayment(formData: FormData): Promise<FormResult> {
   revalidatePath(`/drivers/${data.driverId}`);
   revalidatePath("/drivers");
   revalidatePath("/ledger");
+  revalidatePath("/");
   return { ok: true };
 }
 
@@ -160,10 +140,23 @@ export async function waiveRentCharge(
   }
 
   try {
-    await db
-      .update(rentCharges)
-      .set({ waivedCents, waiveReason })
-      .where(and(eq(rentCharges.id, chargeId), eq(rentCharges.orgId, org.id)));
+    await db.transaction(async (tx) => {
+      await tx
+        .update(rentCharges)
+        .set({ waivedCents, waiveReason })
+        .where(and(eq(rentCharges.id, chargeId), eq(rentCharges.orgId, org.id)));
+      await recordAudit(
+        {
+          orgId: org.id,
+          action: "charge.adjusted",
+          entity: "rent_charge",
+          entityId: chargeId,
+          driverId: charge.driverId,
+          detail: { chargeCents: charge.amountCents, waivedBeforeCents: charge.waivedCents, waivedAfterCents: waivedCents, reason: waiveReason },
+        },
+        tx,
+      );
+    });
   } catch {
     return { ok: false, error: "Couldn't save. Try again." };
   }
@@ -194,10 +187,23 @@ export async function voidPayment(
   if (payment.voidedAt) return { ok: false, error: "This payment is already voided." };
 
   try {
-    await db
-      .update(payments)
-      .set({ voidedAt: new Date(), voidReason })
-      .where(and(eq(payments.id, paymentId), eq(payments.orgId, org.id)));
+    await db.transaction(async (tx) => {
+      await tx
+        .update(payments)
+        .set({ voidedAt: new Date(), voidReason })
+        .where(and(eq(payments.id, paymentId), eq(payments.orgId, org.id)));
+      await recordAudit(
+        {
+          orgId: org.id,
+          action: "payment.voided",
+          entity: "payment",
+          entityId: paymentId,
+          driverId: payment.driverId,
+          detail: { amountCents: payment.amountCents, reason: voidReason },
+        },
+        tx,
+      );
+    });
   } catch {
     return { ok: false, error: "Couldn't save. Try again." };
   }
@@ -246,18 +252,31 @@ export async function recordPastPayments(
   if (!assignment) return { ok: false, error: "Assignment not found." };
 
   try {
-    await db.insert(payments).values(
-      data.rows.map((r) => ({
-        orgId: org.id,
-        driverId,
-        assignmentId: data.assignmentId,
-        amountCents: centsFromRands(r.amountRands),
-        method: r.method,
-        kind: "rent" as const,
-        reference: "Recorded later",
-        paidAt: new Date(`${r.paidAt}T12:00:00Z`),
-      })),
-    );
+    await db.transaction(async (tx) => {
+      await tx.insert(payments).values(
+        data.rows.map((r) => ({
+          orgId: org.id,
+          driverId,
+          assignmentId: data.assignmentId,
+          amountCents: centsFromRands(r.amountRands),
+          method: r.method,
+          kind: "rent" as const,
+          reference: "Recorded later",
+          paidAt: new Date(`${r.paidAt}T12:00:00Z`),
+        })),
+      );
+      await recordAudit(
+        {
+          orgId: org.id,
+          action: "payments.recorded_later",
+          entity: "driver",
+          entityId: driverId,
+          driverId,
+          detail: { count: data.rows.length, totalCents: data.rows.reduce((s, r) => s + centsFromRands(r.amountRands), 0) },
+        },
+        tx,
+      );
+    });
   } catch {
     return { ok: false, error: "Couldn't save the payments. Try again." };
   }
@@ -288,7 +307,16 @@ export async function settleDriverBalance(
 
   let waived = 0;
   try {
-    waived = await db.transaction((tx) => writeOffUnpaidRent(tx, org.id, driverId, parsed.data.reason));
+    waived = await db.transaction(async (tx) => {
+      const amount = await writeOffUnpaidRent(tx, org.id, driverId, parsed.data.reason);
+      if (amount > 0) {
+        await recordAudit(
+          { orgId: org.id, action: "balance.written_off", entity: "driver", entityId: driverId, driverId, detail: { waivedCents: amount, reason: parsed.data.reason } },
+          tx,
+        );
+      }
+      return amount;
+    });
   } catch {
     return { ok: false, error: "Couldn't save. Try again." };
   }

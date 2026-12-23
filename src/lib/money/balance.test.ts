@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateArrears, calculateBalance } from "./balance";
+import { calculateArrears, calculateBalance, calculateWeeksBehind } from "./balance";
 
 const charge = (periodStart: string, periodEnd: string, amountCents: number, waivedCents = 0) => ({
   periodStart,
@@ -117,5 +117,33 @@ describe("calculateArrears", () => {
       asOf,
     });
     expect(result.oldestUnpaidChargeEnd).toBe("2026-08-07");
+  });
+});
+
+describe("calculateWeeksBehind", () => {
+  const weeks = [
+    charge("2026-12-02", "2026-12-08", 65000),
+    charge("2026-12-09", "2026-12-15", 65000),
+    charge("2026-12-16", "2026-12-22", 65000),
+  ];
+
+  it("is 0 when paid up", () => {
+    expect(calculateWeeksBehind({ charges: weeks, totalPaidCents: 195000, asOf: "2026-12-23" })).toBe(0);
+  });
+
+  it("counts fully elapsed unpaid weeks, not the week in progress", () => {
+    // Paid one week; two elapsed weeks unpaid.
+    expect(calculateWeeksBehind({ charges: weeks, totalPaidCents: 65000, asOf: "2026-12-23" })).toBe(2);
+    // The third week is still running on the 20th, so only one elapsed week is unpaid.
+    expect(calculateWeeksBehind({ charges: weeks, totalPaidCents: 65000, asOf: "2026-12-20" })).toBe(1);
+  });
+
+  it("treats a part-paid week as still behind once it has ended", () => {
+    expect(calculateWeeksBehind({ charges: weeks, totalPaidCents: 100000, asOf: "2026-12-23" })).toBe(2);
+  });
+
+  it("ignores waived amounts", () => {
+    const waived = [charge("2026-12-02", "2026-12-08", 65000, 65000), ...weeks.slice(1)];
+    expect(calculateWeeksBehind({ charges: waived, totalPaidCents: 0, asOf: "2026-12-23" })).toBe(2);
   });
 });

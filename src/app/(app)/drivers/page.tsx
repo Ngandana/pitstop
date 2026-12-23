@@ -23,7 +23,29 @@ export default async function DriversPage() {
         </Link>
       </header>
 
-      <DriverList drivers={drivers} />
+      <DriverList drivers={drivers.filter((d) => !d.closedKind)} />
+
+      {drivers.some((d) => d.closedKind) ? (
+        <details className="rounded-xl border border-border bg-surface-raised p-4">
+          <summary className="cursor-pointer text-sm font-semibold text-foreground">
+            Closed accounts ({drivers.filter((d) => d.closedKind).length})
+          </summary>
+          <ul className="mt-3 divide-y divide-border">
+            {drivers
+              .filter((d) => d.closedKind)
+              .map((d) => (
+                <li key={d.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                  <Link href={`/drivers/${d.id}`} className="font-medium text-foreground hover:underline">
+                    {d.fullName}
+                  </Link>
+                  <span className="text-xs text-text-secondary">
+                    {d.closedKind === "written_off" ? "Written off" : "Settled"}
+                  </span>
+                </li>
+              ))}
+          </ul>
+        </details>
+      ) : null}
     </div>
   );
 }

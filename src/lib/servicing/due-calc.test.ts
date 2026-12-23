@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { calculateServiceProgress, kmToNextService, serviceStatusFromProgress } from "./due-calc";
+import {
+  calculateServiceProgress,
+  describeRemaining,
+  kmToNextService,
+  serviceRemaining,
+  serviceStatusFromProgress,
+} from "./due-calc";
 
 describe("calculateServiceProgress", () => {
   const asOf = new Date("2026-08-21T00:00:00Z");
@@ -101,5 +107,33 @@ describe("kmToNextService", () => {
 
   it("is null with no odometer reading", () => {
     expect(kmToNextService({ currentKm: null, lastServiceKm: 1000, intervalKm: 1500 })).toBeNull();
+  });
+});
+
+describe("serviceRemaining / describeRemaining", () => {
+  const base = { lastServiceKm: 1000, intervalKm: 5000, maxIntervalDays: 90 };
+  const asOf = new Date("2026-12-23T00:00:00Z");
+
+  it("overdue by time shows days over, never a km-left figure", () => {
+    const r = serviceRemaining({ ...base, currentKm: 1200, lastServiceAt: new Date("2026-08-21T00:00:00Z"), asOf });
+    expect(r.limit).toBe("days");
+    expect(describeRemaining(r)).toBe("34 days over");
+  });
+
+  it("km is the driving rule when it is further along", () => {
+    const r = serviceRemaining({ ...base, currentKm: 7000, lastServiceAt: new Date("2026-12-01T00:00:00Z"), asOf });
+    expect(r.limit).toBe("km");
+    expect(describeRemaining(r)).toContain("km over");
+  });
+
+  it("on track shows what is left", () => {
+    const r = serviceRemaining({ ...base, currentKm: 1500, lastServiceAt: new Date("2026-12-20T00:00:00Z"), asOf });
+    expect(describeRemaining(r)).toMatch(/km left$/);
+  });
+
+  it("with no odometer reading falls back to days", () => {
+    const r = serviceRemaining({ ...base, currentKm: null, lastServiceAt: new Date("2026-12-20T00:00:00Z"), asOf });
+    expect(r.limit).toBe("days");
+    expect(describeRemaining(r)).toBe("87 days left");
   });
 });

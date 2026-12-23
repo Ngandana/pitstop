@@ -51,7 +51,7 @@ export async function listBikes(orgId: string): Promise<TodayBike[]> {
         latestOdometerKm: latest?.km ?? null,
         latestOdometerAt: latest?.at ?? null,
         nextService: nextService
-          ? { label: nextService.label, status: nextService.status, kmRemaining: nextService.kmRemaining }
+          ? { label: nextService.label, status: nextService.status, kmRemaining: nextService.kmRemaining, remainingText: nextService.remainingText }
           : null,
       };
     }),

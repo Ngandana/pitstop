@@ -1,10 +1,13 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { bikes, odometerReadings, serviceSchedules, serviceTypes } from "@/db/schema";
 import {
   calculateServiceProgress,
+  describeRemaining,
   kmToNextService,
+  serviceRemaining,
   serviceStatusFromProgress,
+  type RemainingLimit,
   type ServiceStatus,
 } from "@/lib/servicing/due-calc";
 
@@ -23,6 +26,12 @@ export type ServiceScheduleStatus = {
   progress: number;
   status: ServiceStatus;
   kmRemaining: number | null;
+  /** Days left until the time limit; negative once past it. */
+  daysRemaining: number;
+  /** Which rule (km or days) is driving the status. */
+  limit: RemainingLimit;
+  /** The driving rule's own figure, e.g. "310 km left" or "34 days over". */
+  remainingText: string | null;
 };
 
 async function latestOdometerKm(bikeId: string): Promise<number | null> {
@@ -61,6 +70,15 @@ function toStatus(
     asOf: now,
   });
 
+  const remaining = serviceRemaining({
+    currentKm,
+    lastServiceKm: schedule.lastServiceKm,
+    intervalKm: schedule.intervalKm,
+    lastServiceAt,
+    maxIntervalDays: schedule.maxIntervalDays,
+    asOf: now,
+  });
+
   return {
     scheduleId: schedule.id,
     bikeId: schedule.bikeId,
@@ -80,7 +98,58 @@ function toStatus(
       lastServiceKm: schedule.lastServiceKm,
       intervalKm: schedule.intervalKm,
     }),
+    daysRemaining: remaining.daysRemaining,
+    limit: remaining.limit,
+    remainingText: describeRemaining(remaining),
   };
+}
+
+/** Latest odometer reading per bike for a whole org, in one query. */
+export async function latestOdometerByBike(orgId: string): Promise<Map<string, number>> {
+  const rows = await db
+    .selectDistinctOn([odometerReadings.bikeId], {
+      bikeId: odometerReadings.bikeId,
+      km: odometerReadings.readingKm,
+    })
+    .from(odometerReadings)
+    .where(eq(odometerReadings.orgId, orgId))
+    .orderBy(odometerReadings.bikeId, desc(odometerReadings.recordedAt));
+  return new Map(rows.map((r) => [r.bikeId, r.km]));
+}
+
+/** Every active schedule for the org's live bikes, grouped by bike and sorted most-urgent first. Three queries total. */
+export async function getServiceStatusesForOrg(orgId: string): Promise<Map<string, ServiceScheduleStatus[]>> {
+  const [schedules, latestKm] = await Promise.all([
+    db
+      .select({
+        id: serviceSchedules.id,
+        bikeId: serviceSchedules.bikeId,
+        registration: bikes.registration,
+        serviceTypeId: serviceSchedules.serviceTypeId,
+        intervalKm: serviceSchedules.intervalKm,
+        maxIntervalDays: serviceSchedules.maxIntervalDays,
+        lastServiceKm: serviceSchedules.lastServiceKm,
+        lastServiceAt: serviceSchedules.lastServiceAt,
+        lastServiceEstimated: serviceSchedules.lastServiceEstimated,
+        label: serviceTypes.label,
+      })
+      .from(serviceSchedules)
+      .innerJoin(serviceTypes, eq(serviceTypes.id, serviceSchedules.serviceTypeId))
+      .innerJoin(bikes, eq(bikes.id, serviceSchedules.bikeId))
+      .where(and(eq(bikes.orgId, orgId), isNull(bikes.deletedAt), eq(serviceSchedules.active, true))),
+    latestOdometerByBike(orgId),
+  ]);
+
+  const now = new Date();
+  const byBike = new Map<string, ServiceScheduleStatus[]>();
+  for (const s of schedules) {
+    const status = toStatus(s, s.registration, s.label, latestKm.get(s.bikeId) ?? null, now);
+    const list = byBike.get(s.bikeId) ?? [];
+    list.push(status);
+    byBike.set(s.bikeId, list);
+  }
+  for (const list of byBike.values()) list.sort((a, b) => b.progress - a.progress);
+  return byBike;
 }
 
 export async function getServiceStatusesForBike(bikeId: string): Promise<ServiceScheduleStatus[]> {
@@ -111,32 +180,20 @@ export async function getServiceStatusesForBike(bikeId: string): Promise<Service
     .sort((a, b) => b.progress - a.progress);
 }
 
-/** The single most urgent (highest-progress) active schedule per bike — for the fleet list's "km to next service" column. */
+/** The single most urgent (highest-progress) active schedule per bike — for the fleet list's "next service" column. */
 export async function getMostUrgentServiceStatusPerBike(
   orgId: string,
 ): Promise<Map<string, ServiceScheduleStatus>> {
-  const bikeRows = await db.query.bikes.findMany({ where: eq(bikes.orgId, orgId) });
+  const all = await getServiceStatusesForOrg(orgId);
   const result = new Map<string, ServiceScheduleStatus>();
-
-  for (const bike of bikeRows) {
-    const statuses = await getServiceStatusesForBike(bike.id);
-    if (statuses[0]) result.set(bike.id, statuses[0]);
-  }
-
+  for (const [bikeId, list] of all) if (list[0]) result.set(bikeId, list[0]);
   return result;
 }
 
-/** Every schedule at warning-or-worse, across the whole org — for Today's action items. */
+/** Every schedule at warning-or-worse, across the whole org — for Today's cards and the reminders. */
 export async function getDueServicesForOrg(orgId: string): Promise<ServiceScheduleStatus[]> {
-  const bikeRows = await db.query.bikes.findMany({ where: eq(bikes.orgId, orgId) });
+  const all = await getServiceStatusesForOrg(orgId);
   const results: ServiceScheduleStatus[] = [];
-
-  for (const bike of bikeRows) {
-    const statuses = await getServiceStatusesForBike(bike.id);
-    for (const s of statuses) {
-      if (s.status !== "ok") results.push(s);
-    }
-  }
-
+  for (const list of all.values()) for (const s of list) if (s.status !== "ok") results.push(s);
   return results.sort((a, b) => b.progress - a.progress);
 }

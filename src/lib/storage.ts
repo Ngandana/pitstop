@@ -99,6 +99,21 @@ export async function getDriverPhotoUrl(storageKey: string, expiresInSeconds = 3
   return data.signedUrl;
 }
 
+/** Signed URLs for many driver photos in one request; keys with no photo or a failure map to null. */
+export async function getDriverPhotoUrls(storageKeys: string[], expiresInSeconds = 300): Promise<Map<string, string | null>> {
+  const result = new Map<string, string | null>();
+  if (storageKeys.length === 0) return result;
+  const { data, error } = await storageAdmin()
+    .storage.from(DRIVER_PHOTO_BUCKET)
+    .createSignedUrls(storageKeys, expiresInSeconds);
+  if (error || !data) {
+    for (const k of storageKeys) result.set(k, null);
+    return result;
+  }
+  for (const row of data) if (row.path) result.set(row.path, row.signedUrl ?? null);
+  return result;
+}
+
 export async function deleteDriverPhoto(storageKey: string): Promise<void> {
   const { error } = await storageAdmin().storage.from(DRIVER_PHOTO_BUCKET).remove([storageKey]);
   if (error) {

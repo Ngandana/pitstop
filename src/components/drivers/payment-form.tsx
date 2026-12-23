@@ -37,8 +37,20 @@ export function PaymentForm({
   driverId,
   balanceCents,
   assignments,
+  initialAmountCents,
+  initialKind = "rent",
+  quickAmounts = [],
+  triggerLabel = "Record payment",
+  triggerVariant = "default",
 }: {
   driverId: string;
+  /** Prefill the amount (e.g. the weekly rent) when opened from a Today card. */
+  initialAmountCents?: number;
+  initialKind?: "rent" | "deposit";
+  /** One-tap amounts shown under the amount field, e.g. weekly rent, full balance. */
+  quickAmounts?: { label: string; cents: number }[];
+  triggerLabel?: string;
+  triggerVariant?: "default" | "outline";
   /** Current rent balance, so the form can say how this payment compares. */
   balanceCents: number;
   assignments: { id: string; bikeRegistration: string; isOpen: boolean }[];
@@ -48,8 +60,9 @@ export function PaymentForm({
   const [result, setResult] = useState<FormResult | null>(null);
   const [proof, setProof] = useState<File | null>(null);
   const [compressing, setCompressing] = useState(false);
-  const [amount, setAmount] = useState("");
-  const [kind, setKind] = useState<"rent" | "deposit">("rent");
+  const initialAmount = initialAmountCents ? String(initialAmountCents / 100) : "";
+  const [amount, setAmount] = useState(initialAmount);
+  const [kind, setKind] = useState<"rent" | "deposit">(initialKind);
   const [shortfall, setShortfall] = useState<"owing" | "writeoff">("owing");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -87,8 +100,8 @@ export function PaymentForm({
       const outcome = await recordPayment(formData);
       setResult(outcome);
       if (outcome.ok) {
-        setAmount("");
-        setKind("rent");
+        setAmount(initialAmount);
+        setKind(initialKind);
         setShortfall("owing");
         setOpen(false);
         setProof(null);
@@ -103,9 +116,9 @@ export function PaymentForm({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button className="h-11">
+        <Button variant={triggerVariant} className="h-11">
           <Plus className="size-4" aria-hidden="true" />
-          Record payment
+          {triggerLabel}
         </Button>
       </DialogTrigger>
       <DialogContent>
@@ -149,6 +162,20 @@ export function PaymentForm({
                 onChange={(e) => setAmount(e.target.value)}
                 disabled={pending}
               />
+              {quickAmounts.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {quickAmounts.map((q) => (
+                    <button
+                      key={q.label}
+                      type="button"
+                      onClick={() => setAmount(String(q.cents / 100))}
+                      className="rounded-md border border-border px-2 py-1 text-xs text-text-secondary transition-colors hover:border-accent/50 hover:text-foreground"
+                    >
+                      {q.label} {formatCents(q.cents)}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
             <div className="flex flex-col gap-2">
               <Label htmlFor={methodId}>Method</Label>
